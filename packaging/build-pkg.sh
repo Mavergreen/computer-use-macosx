@@ -1,0 +1,27 @@
+#!/bin/sh
+# platform: host-agnostic
+set -eu
+[ "$#" -eq 3 ] || { echo 'usage: build-pkg.sh BUILD_DIR VERSION PKG_OUT' >&2; exit 2; }
+build=$1
+version=$2
+out=$3
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+. "$repo/build/msc.sh"
+product=computer-use-macosx
+id="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" identifier "$product")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/computer-use-pkg.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+root="$work/root"
+prefix="$root/usr/local/mavergreen/$product"
+install -d "$prefix/bin" "$prefix/libexec/$product" "$prefix/share/doc/$product"
+install -m 755 "$repo/bin/$product" "$prefix/bin/$product"
+install -m 644 "$repo/src/mcp_server.py" "$repo/src/cu_actions.py" "$prefix/libexec/$product/"
+install -m 644 "$repo/LICENSE" "$repo/PROVENANCE.md" "$prefix/share/doc/$product/"
+sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage "$root" --product "$product" \
+  --name "Mavericks Computer Use" --version "$version" --scripts-out "$work/scripts" \
+  --updater-app "$build/$product-updater.app"
+sh "$SHIPYARD_SCRIPTS/build_component_pkg.sh" --root "$root" --identifier "$id" \
+  --version "$version" --install-location / --scripts "$work/scripts" --out "$work/component.pkg"
+mkdir -p "$(dirname "$out")"
+sh "$SHIPYARD_SCRIPTS/set_install_floor.sh" --identifier "$id" --title "Computer Use for Mavericks" \
+  --component "$work/component.pkg" --out "$out" --require-scripts --host-arch x86_64
