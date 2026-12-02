@@ -1,7 +1,7 @@
 #!/usr/bin/python2.7
 # -*- coding: utf-8 -*-
 # platform: macOS-only -- uses the system Python 2.7 and PyObjC that Mac OS X 10.9 ships
-"""computer-use-mavericks: Mavericks-compatible replacement for the built-in
+"""computer-use-macosx: Mavericks-compatible replacement for the built-in
 computer-use MCP. Speaks stdio JSON-RPC 2.0; tool surface mirrors the official
 server shipped inside Claude Code (request_access, screenshot, zoom, click
 variants with `coordinate`+`text` modifiers, scroll with direction/amount,
@@ -15,7 +15,7 @@ left_click_drag, mouse_move, computer_batch). Mavericks deviations:
   - The controlling terminal is auto-hidden before every screenshot, zoom, and
     input action (mirroring the official server's hide-before-action), so the
     screen the model acts on matches the screenshot it saw, and input cannot
-    land in the Claude session. It is unhidden again after ~30s with no MCP
+    land in the client session. It is unhidden again after ~30s with no MCP
     activity (CU_MAVERICKS_UNHIDE_IDLE overrides) and at server shutdown.
     As a safety net for detection failures, every keyboard tool still checks
     the frontmost app and every pointer tool checks the live window z-order at
@@ -134,7 +134,7 @@ _MODIFIER_TEXT_SCHEMA = {
 }
 # Official allowlist sentence, appended to every input tool's description. True
 # here too: the Mavericks session allowlist is "every app except the terminal
-# hosting this Claude session".
+# hosting this client session".
 _ALLOWLIST_SENTENCE = ("The frontmost application must be in the session allowlist at the time "
                        "of this call, or this tool returns an error and does nothing.")
 _SAVE_TO_DISK_SCHEMA = {
@@ -199,7 +199,7 @@ TOOLS = [
         "description": (u"Take a screenshot of the primary display. On this platform, screenshots are "
                         u"NOT filtered — all open windows are visible, and input actions targeting "
                         u"apps not in the session allowlist (on this platform: only the terminal "
-                        u"hosting this Claude session) are rejected. That terminal is hidden during "
+                        u"hosting this client session) are rejected. That terminal is hidden during "
                         u"capture and stays hidden while actions run, so the screen you act on "
                         u"matches this image; it reappears on its own when automation pauses. The "
                         u"returned image is what subsequent click coordinates are relative to."),
@@ -485,7 +485,7 @@ def _do_screenshot():
 
 # Input tools post synthetic HID events to whatever app currently holds
 # keyboard focus -- there's no per-window addressing. If that's the controlling
-# terminal, the keystrokes/clicks land in the Claude session itself. The
+# terminal, the keystrokes/clicks land in the client session itself. The
 # official server guards every input tool by checking the frontmost app against
 # its allowlist; this port has no real allowlist (every app is "granted"), so
 # the one app we must never inject into is the host terminal. Mirror the
@@ -504,8 +504,8 @@ def _host_focus_block(action):
         # automation path for OTHER apps (just never for this terminal).
         return text_result(
             u'"{0}" is not in the allowed applications and is currently in front. '
-            u'It is the terminal hosting this Claude session, so this input would '
-            u'be delivered to the Claude session itself. Bring your target '
+            u'It is the terminal hosting this client session, so this input would '
+            u'be delivered to the client session itself. Bring your target '
             u'application to the front first (e.g. with open_application), then '
             u'retry.'.format(cu.host_display_name() or cu.HOST_BUNDLE),
             is_error=True)
@@ -526,7 +526,7 @@ def _host_point_block(action, sx, sy):
     if cu.host_window_at_point(sx, sy):
         return text_result(
             u'{0} at these coordinates would land on "{1}", which is not in the '
-            u'allowed applications — it is the terminal hosting this Claude '
+            u'allowed applications — it is the terminal hosting this client '
             u'session, auto-hidden in screenshots but still on screen at that '
             u'location. To interact with what the screenshot shows there, bring '
             u'the target application forward with open_application, take a fresh '
@@ -585,7 +585,7 @@ def _host_hidden_note(transitioned, had_prev_shot):
     action whose effect it could explain)."""
     if not (transitioned and had_prev_shot):
         return None
-    return (u'"{0}" was open and got hidden before this screenshot (it hosts this Claude '
+    return (u'"{0}" was open and got hidden before this screenshot (it hosts this client '
             u'session and is not in the session allowlist). It stays hidden while actions '
             u'run and reappears when automation pauses.'.format(
                 cu.host_display_name() or cu.HOST_BUNDLE))
@@ -1016,7 +1016,7 @@ def main():
                     "result": {
                         "protocolVersion": pv,
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "computer-use-mavericks", "version": "0.5.0"},
+                        "serverInfo": {"name": "computer-use-macosx", "version": "0.5.0"},
                     },
                 })
             elif method == "notifications/initialized":
