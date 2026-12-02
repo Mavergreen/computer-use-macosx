@@ -1,8 +1,10 @@
 # Computer Use for Mavericks
 
+**This README has not been read or edited by a human yet.** Review is required before the first release.
+
 Computer Use for Mavericks packages [Wowfunhappy’s computer-use MCP server](https://mavericksforever.com/claude/computer-use/) for Mac OS X 10.9.5. It uses the system Python 2.7 and PyObjC. The client starts the server over stdio in your logged-in desktop session.
 
-Install the package from [Mavergreen releases](https://github.com/Mavergreen/computer-use-macosx/releases). The MCP command uses an absolute path so clients can start it without a login shell.
+Install the package from [Mavergreen releases](https://github.com/Mavergreen/computer-use-macosx/releases). The MCP command uses an absolute path so clients can start it without a login shell. The release also provides a standalone archive. To use it, unpack it and point your MCP configuration at the absolute path to `bin/computer-use-macosx` inside the extracted directory.
 
 ## Codex
 

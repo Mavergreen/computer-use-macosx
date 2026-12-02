@@ -82,8 +82,6 @@ jobs:
           set -eu
           dist="$RUNNER_TEMP/dist"
           pkg="$dist/computer-use-macosx-$CU_VERSION.pkg"
-          digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
-          sh "$SHIPYARD_SCRIPTS/release-state-record.sh" --notes-file "$dist/RELEASE_NOTES.md" --digest "$digest"
           sh "$SHIPYARD_SCRIPTS/sign_and_appcast.sh" --product computer-use-macosx --feed-dir "$dist" \
             --channel-title "Computer Use for Mavericks" --version "$CU_VERSION" \
             --pkg-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$CU_VERSION/${pkg##*/}" \

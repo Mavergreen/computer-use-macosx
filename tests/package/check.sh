@@ -22,3 +22,9 @@ for file in mcp_server.py cu_actions.py; do
   cmp "$root/libexec/$product/$file" "$repo/src/$file"
 done
 test -f "$work/${updater#/}/Contents/Info.plist"
+archive="$(dirname "$pkg")/$product-$version-macos-x86_64.tar.gz"
+sh "$SHIPYARD_SCRIPTS/check-standalone-archive.sh" --repo "$repo" "$archive"
+tar -xzf "$archive" -C "$work"
+for file in "bin/$product" "libexec/$product/mcp_server.py" "libexec/$product/cu_actions.py"; do
+  cmp "$work/$product-$version/$file" "$root/$file"
+done
