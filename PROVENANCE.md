@@ -1,0 +1,10 @@
+# Provenance
+
+Wowfunhappy wrote the Mavericks computer-use MCP server for Mavericks Forever and released it under CC0. The initial import preserves the files from Mavergreen/claude-code, where the original import is commit `ece683300dbc0c001471e1e7622613bf3b902534`, authored by Wowfunhappy on October 5, 2026.
+
+On December 2, 2026, the files served at https://mavericksforever.com/claude/computer-use/ were compared with the corresponding files at Mavergreen/claude-code revision `efad7610552b864e659d0a25e13cc3264c1382a8`. The Claude Code copy adds one platform declaration after the encoding declaration in each file. With that documented line removed, each file matches Wowfunhappy’s live copy byte-for-byte.
+
+| File | Mavericks Forever SHA-256 | Imported SHA-256 |
+| --- | --- | --- |
+| `mcp_server.py` | `99e8ceba1893b7e97de736495f10a015ae60a5902c48451c5ba2d4c78341c568` | `5ed243ed2c3d560c392e1249e2ce6822907048bd0fcffbeda9ea66f155c66b6d` |
+| `cu_actions.py` | `6e313099e7a463f1aa859e642259f2c870065e85780c6cb92ea899bf7ee82c54` | `45f26a59690d3c7b13c6b256330af8cb0b7e112669bb4a88da4599f4f72084eb` |

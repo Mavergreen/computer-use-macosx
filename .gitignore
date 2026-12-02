@@ -1,0 +1,5 @@
+/VERSION
+/.superpowers/
+/.idea/
+/build-local/
+*.pyc
