@@ -72,7 +72,9 @@ jobs:
       - name: Render release notes
         run: |
           sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$CU_VERSION" --version "$CU_VERSION" \
-            --product "Computer Use" --min-os 10.9.5 --out "$RUNNER_TEMP/dist/RELEASE_NOTES.md"
+            --product "Computer Use" --min-os 10.9.5 \
+            --standalone "$RUNNER_TEMP/dist/computer-use-macosx-$CU_VERSION-macos-x86_64.tar.gz" \
+            --out "$RUNNER_TEMP/dist/RELEASE_NOTES.md"
       - name: Sign the package and render its appcast
         if: needs.version-check.outputs.publish == 'yes'
         env:
