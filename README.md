@@ -6,6 +6,8 @@ Computer Use for Mavericks packages [Wowfunhappy’s computer-use MCP server](ht
 
 Install the package from [Mavergreen releases](https://github.com/Mavergreen/computer-use-macosx/releases). The MCP command uses an absolute path so clients can start it without a login shell. The release also provides a standalone archive. To use it, unpack it and point your MCP configuration at the absolute path to `bin/computer-use-macosx` inside the extracted directory.
 
+Mavericks CI verifies package installation and the MCP handshake. Desktop compatibility with each client is tracked separately.
+
 ## Codex
 
 Add this opt-in entry to your Codex configuration:

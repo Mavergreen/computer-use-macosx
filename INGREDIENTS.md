@@ -20,4 +20,4 @@ No upstream release notes: this repository is the maintained upstream and record
 
 ## Conformance deviations
 
-- on-target:desktop-clients: the automated Mavericks job exercises installed stdio; authenticated model interaction with Claude Code and Codex runs in a logged-in desktop before publication.
+- on-target:desktop-clients: the automated Mavericks job exercises installed stdio; authenticated client sessions are covered by the separate desktop compatibility checklist.
