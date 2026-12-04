@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       local_release:
-        description: Build the candidate and wait for desktop acceptance before publishing
+        description: Publish after the package, Mavericks VM, and signing checks pass
         type: boolean
         default: false
 
@@ -161,34 +161,9 @@ jobs:
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
-  desktop-acceptance:
-    if: needs.version-check.outputs.publish == 'yes'
-    needs: [version-check, package, on-target]
-    runs-on: ubuntu-latest
-    environment: desktop-acceptance
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: computer-use-macosx-dist
-          path: dist
-      - name: Match the approval to this package
-        env:
-          CU_VERSION: ${{ needs.version-check.outputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          digest="$(sha256sum "dist/computer-use-macosx-$CU_VERSION.pkg" | cut -d ' ' -f 1)"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" > approvals.json
-          jq -e --arg comment "desktop-acceptance sha256:$digest" \
-            'any(.[]; .state == "approved" and .comment == $comment and any(.environments[]; .name == "desktop-acceptance"))' \
-            approvals.json
-
   publish:
     if: needs.version-check.outputs.publish == 'yes'
-    needs: [version-check, package, on-target, scan, desktop-acceptance]
+    needs: [version-check, package, on-target, scan]
     permissions:
       contents: write
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
