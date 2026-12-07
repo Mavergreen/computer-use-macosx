@@ -14,6 +14,10 @@ No upstream release notes: this repository is the maintained upstream and record
 
 - self-upstream-date
 
+## Trust
+
+- trust: none: local automation; no TLS
+
 ## Conformance deviations
 
 - on-target:desktop-clients: the automated Mavericks job exercises installed stdio; authenticated model interaction with Claude Code and Codex runs in a logged-in desktop before publication.
