@@ -518,7 +518,6 @@ def run(executable, scenario, work, shots, transcript):
     geo = Geometry()
     moved_to = None
     target = None
-    engine_typed = False
     try:
         call(["open", "-g", "-a", "TextEdit", "--args",
               "-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO",
@@ -538,11 +537,7 @@ def run(executable, scenario, work, shots, transcript):
                     if step[1] == "open_application":
                         target = BUNDLES.get(step[2].get("app"), step[2].get("app"))
                     elif step[1] in INPUT_TOOLS:
-                        # A chord the engine posts (cmd+c) leaves its modifier in the
-                        # system's flag state, with nobody at the keyboard, so only the
-                        # first input step can tell a person's held key from the engine's.
-                        desktop_ready(target, flags=(lambda: 0) if engine_typed else None)
-                        engine_typed = True
+                        desktop_ready(target)
                     args = geo.resolve(step[2])
                     got = server.request("tools/call", {"name": step[1], "arguments": args})
                     images_before = len(norm.images)

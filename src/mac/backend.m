@@ -555,6 +555,34 @@ bool cu_cursor_position(cu_point *out, cu_error *err)
     }
 }
 
+/* An event carrying modifier flags sets them in the system's flag state,
+   and nothing clears them: with no modifier key ever going up, the system
+   reports Command (say) as held after cmd+c, with nobody at the keyboard.
+   So after an event that carried modifiers, release each one as its own
+   key going up, the flags dropping with each, as a keyboard would. */
+static void release_modifiers(uint64_t mods)
+{
+    static const struct { uint64_t mask; CGKeyCode code; } keys[] = {
+        { kCGEventFlagMaskCommand, 55 },
+        { kCGEventFlagMaskAlternate, 58 },
+        { kCGEventFlagMaskControl, 59 },
+        { kCGEventFlagMaskShift, 56 },
+        { kCGEventFlagMaskSecondaryFn, 63 },
+    };
+    size_t i;
+    for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        CGEventRef ev;
+        if (!(mods & keys[i].mask)) continue;
+        mods &= ~keys[i].mask;
+        ev = CGEventCreateKeyboardEvent(NULL, keys[i].code, false);
+        if (!ev) continue;
+        CGEventSetType(ev, kCGEventFlagsChanged);
+        CGEventSetFlags(ev, (CGEventFlags)mods);
+        CGEventPost(kCGHIDEventTap, ev);
+        CFRelease(ev);
+    }
+}
+
 static void post_mouse(CGEventType kind, double x, double y, CGMouseButton button, int64_t click_count,
                        uint64_t flags)
 {
@@ -599,6 +627,7 @@ bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, c
             post_mouse(down, x, y, btn, i, mods);
             post_mouse(up, x, y, btn, i, mods);
         }
+        if (mods) release_modifiers(mods);
         return true;
     }
 }
@@ -968,6 +997,7 @@ static void post_key_pair(CGKeyCode code, CGEventFlags mods, const UniChar *unit
     CGEventPost(kCGHIDEventTap, up);
     if (down) CFRelease(down);
     if (up) CFRelease(up);
+    if (mods) release_modifiers(mods);
 }
 
 /* Each character as a key pair carrying it, 5 ms apart: on the key a US
@@ -1054,6 +1084,7 @@ bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
         post_key((CGKeyCode)code, true, (CGEventFlags)mods);
         sys_sleep(seconds > 0.0 ? seconds : 0.0);
         post_key((CGKeyCode)code, false, (CGEventFlags)mods);
+        if (mods) release_modifiers(mods);
         return !stopped(err);
     }
 }
