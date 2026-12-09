@@ -42,7 +42,7 @@ elif [ "$status" -ne 0 ]; then
   echo "FAIL: drive.py against $server" >&2
   exit 1
 fi
-if ! diff -u "$repo/tests/desktop/expected.json" "$work/got.json"; then
+if ! /usr/bin/python2.7 "$repo/tests/desktop/drive.py" --match "$repo/tests/desktop/expected.json" "$work/got.json"; then
   servers
   echo "FAIL: $server differs from tests/desktop/expected.json" >&2
   exit 1

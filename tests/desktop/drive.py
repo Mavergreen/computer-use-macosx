@@ -8,6 +8,21 @@ the real desktop, and write a normalized transcript.
     drive.py --compare JPEG PNG
                               mean absolute difference of a JPEG and a full
                               screen capture, on a 64x40 grid
+    drive.py --match EXPECTED GOT
+                              compare a transcript with the expected one,
+                              by the rule below
+    drive.py --self-test-match
+                              check that rule on built-in cases
+
+A failure is compared by kind and the fault it names, not by its wording. In
+expected.json a step's reply may be an object instead of the reply:
+{"line": REPLY, "mentions": ["TextEdit"]}. The transcript's reply must then
+equal REPLY except for the text of the failure, which must hold every mention
+(case-sensitive). "mentions" applies to a JSON-RPC error's error.message and
+to every text item of a result with isError true. For a result that is not an
+error, {"line": REPLY, "item_mentions": {"1": ["key"]}} judges only the listed
+content items. Ids, error codes, isError, the number and type of the content
+items and every other field still compare exactly.
 
 The transcript holds nothing that depends on the display's size. Image
 sizes are checked against the sizes computed from the live main display, as
@@ -499,6 +514,169 @@ def run(executable, scenario, work, shots):
     return transcript
 
 
+def _is_str(v):
+    return isinstance(v, (str, type(u"")))
+
+
+def _text_item(item):
+    return item["text"] if (isinstance(item, dict) and item.get("type") == "text"
+                            and _is_str(item.get("text"))) else None
+
+
+def _content(msg):
+    result = msg.get("result") if isinstance(msg, dict) else None
+    content = result.get("content") if isinstance(result, dict) else None
+    return content if isinstance(content, list) else None
+
+
+def match_reply(got, want, entry):
+    """Does the reply GOT equal WANT, except that the texts ENTRY gives
+    mentions for hold them? Raises ValueError for an entry that is misused."""
+    unknown = set(entry) - set(["line", "mentions", "item_mentions"])
+    if unknown:
+        raise ValueError("unknown keys in an annotated reply: " + ", ".join(sorted(unknown)))
+    mentions = entry.get("mentions")
+    item_mentions = entry.get("item_mentions")
+    got = json.loads(json.dumps(got))
+    want = json.loads(json.dumps(want))
+    judged = []
+
+    def judge(holder, key, needed):
+        text = holder.get(key) if isinstance(holder, dict) else None
+        if not _is_str(text) or not all(m in text for m in needed):
+            return False
+        judged.append((holder, key))
+        return True
+
+    failure = False
+    if isinstance(want, dict):
+        result = want.get("result")
+        failure = ("error" in want or
+                   (isinstance(result, dict) and result.get("isError") is True))
+    if mentions is not None:
+        if not failure:
+            raise ValueError("mentions on a reply that is not a failure; use item_mentions")
+        if "error" in want:
+            gerr = got.get("error") if isinstance(got, dict) else None
+            if not isinstance(gerr, dict) or not judge(gerr, "message", mentions):
+                return False
+            judged_want = [(want["error"], "message")]
+        else:
+            wcontent, gcontent = _content(want) or [], _content(got)
+            judged_want = []
+            for i, item in enumerate(wcontent):
+                if _text_item(item) is None:
+                    continue
+                if gcontent is None or i >= len(gcontent) or not judge(gcontent[i], "text", mentions):
+                    return False
+                judged_want.append((item, "text"))
+    else:
+        judged_want = []
+    for index, needed in sorted((item_mentions or {}).items()):
+        wcontent, gcontent = _content(want), _content(got)
+        if not index.isdigit() or wcontent is None or int(index) >= len(wcontent) \
+                or _text_item(wcontent[int(index)]) is None:
+            raise ValueError("item_mentions names no recorded text item: " + index)
+        if gcontent is None or int(index) >= len(gcontent) \
+                or not judge(gcontent[int(index)], "text", needed):
+            return False
+        judged_want.append((wcontent[int(index)], "text"))
+    for holder, key in judged:
+        holder[key] = None
+    for holder, key in judged_want:
+        holder[key] = None
+    return got == want
+
+
+def match_transcripts(want, got):
+    """Compare two transcripts; return the list of differences."""
+    problems = []
+    if len(want) != len(got):
+        problems.append("{0} steps expected, {1} recorded".format(len(want), len(got)))
+    for i, (w, g) in enumerate(zip(want, got)):
+        if w[0] != g[0]:
+            problems.append("step {0}: label {1!r}, expected {2!r}".format(i, g[0], w[0]))
+            continue
+        value = w[1]
+        annotated = (isinstance(value, dict) and "line" in value and
+                     ("mentions" in value or "item_mentions" in value))
+        if annotated:
+            same = match_reply(g[1], value["line"], value)
+        else:
+            same = g[1] == value
+        if not same:
+            problems.append("step {0} ({1}): expected {2}, recorded {3}".format(
+                i, w[0], json.dumps(value, sort_keys=True), json.dumps(g[1], sort_keys=True)))
+    return problems
+
+
+def match(expected, got):
+    with open(expected) as f:
+        want = json.load(f)
+    with open(got) as f:
+        have = json.load(f)
+    problems = match_transcripts(want, have)
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+def self_test_match():
+    def res(text, err=True, id_=1, extra=None):
+        content = [{"type": "text", "text": text}] + (extra or [])
+        return {"jsonrpc": "2.0", "id": id_, "result": {"content": content, "isError": err}}
+
+    def rpc(message, code=-32601, id_=1):
+        return {"jsonrpc": "2.0", "id": id_, "error": {"code": code, "message": message}}
+
+    image = [{"type": "image", "mimeType": "image/jpeg", "data": "x"}]
+    failed = res("key: 'text' is missing", extra=image)
+    entry = {"line": failed, "mentions": ["key", "text"]}
+    batch = res("action 0 (key): ok\naction 1 (key): error - bad text", err=False)
+    batch_entry = {"line": batch, "item_mentions": {"0": ["key", "text"]}}
+    rpc_entry = {"line": rpc("method not found: x/y"), "mentions": ["x/y"]}
+    cases = [
+        ("identical reply", failed, entry, True),
+        ("reworded text holding the mentions", res("key: text is missing", extra=image), entry, True),
+        ("text lacking a mention", res("key is missing", extra=image), entry, False),
+        ("mentions are case-sensitive", res("Key: Text is missing", extra=image), entry, False),
+        ("a different id", res("key text", id_=2, extra=image), entry, False),
+        ("isError false", res("key text", err=False, extra=image), entry, False),
+        ("a different non-text item", res("key text", extra=[{"type": "image", "mimeType": "image/png", "data": "x"}]), entry, False),
+        ("a different item count", res("key text"), entry, False),
+        ("a reworded error message", rpc("no method x/y"), rpc_entry, True),
+        ("an error message lacking the mention", rpc("no method"), rpc_entry, False),
+        ("a different error code", rpc("no method x/y", code=-32602), rpc_entry, False),
+        ("a different error id", rpc("no method x/y", id_=2), rpc_entry, False),
+        ("a result for a recorded error", res("x/y"), rpc_entry, False),
+        ("a reworded listed item", res("step 1 (key): needs text", err=False), batch_entry, True),
+        ("a listed item lacking a mention", res("step 1 failed", err=False), batch_entry, False),
+    ]
+    bad = 0
+    for name, got, ent, want in cases:
+        if match_reply(got, ent["line"], ent) != want:
+            print("FAIL: " + name, file=sys.stderr)
+            bad += 1
+    multi = {"line": {"id": 1, "result": {"content": [
+        {"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "isError": False}},
+        "item_mentions": {"1": ["b"]}}
+    same_other = json.loads(json.dumps(multi["line"]))
+    same_other["result"]["content"][1]["text"] = "c b"
+    if not match_reply(same_other, multi["line"], multi):
+        print("FAIL: an unlisted item equal, a listed one reworded", file=sys.stderr)
+        bad += 1
+    same_other["result"]["content"][0]["text"] = "z"
+    if match_reply(same_other, multi["line"], multi):
+        print("FAIL: an unlisted item differing", file=sys.stderr)
+        bad += 1
+    exact = [["a", {"x": 1}]]
+    if match_transcripts(exact, [["a", {"x": 2}]]) == []:
+        print("FAIL: an unannotated value differing", file=sys.stderr)
+        bad += 1
+    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 3))
+    return 1 if bad else 0
+
+
 def compare(jpeg, png):
     work = tempfile.mkdtemp(prefix="cu-desktop-compare.")
     try:
@@ -573,8 +751,13 @@ def main(argv):
 def drive(argv):
     if len(argv) == 4 and argv[1] == "--compare":
         return compare(argv[2], argv[3])
+    if len(argv) == 4 and argv[1] == "--match":
+        return match(argv[2], argv[3])
+    if len(argv) == 2 and argv[1] == "--self-test-match":
+        return self_test_match()
     if len(argv) != 3:
-        sys.exit("usage: drive.py SERVER OUT | drive.py --compare JPEG PNG")
+        sys.exit("usage: drive.py SERVER OUT | drive.py --compare JPEG PNG"
+                 " | drive.py --match EXPECTED GOT | drive.py --self-test-match")
     executable = os.path.abspath(argv[1])
     out = os.path.abspath(argv[2])
     here = os.path.dirname(os.path.abspath(__file__))

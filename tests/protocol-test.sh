@@ -71,6 +71,10 @@ if ! $cc $cflags -DCU_RUNNER_LIVE -o "$tmp/runner-live" \
   echo "FAIL: live protocol runner does not compile with $cc" >&2
   exit 1
 fi
+if ! "$tmp/runner" --self-test-mentions; then
+  echo "FAIL: the mentions comparator self-test ($cc)" >&2
+  exit 1
+fi
 pass=0
 fail=0
 for s in "$proto"/scenarios/*.json; do

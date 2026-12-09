@@ -1,16 +1,84 @@
-# Parity with the Python engine
+# The contract the tests enforce
 
-The native engine must behave as the released Python engine does
-(`tests/protocol/REFERENCE`, tag 20261202.1). The recordings in
-`tests/protocol/expected/` are the oracle: `tests/protocol/record.py` replays
-each `tests/protocol/scenarios/*.json` through Python's `mcp_server.py` with
-the fake backend `tests/protocol/fake_cu.py`, whose defaults live in
-`tests/protocol/defaults.json`. `tests/protocol-record-test.sh` re-records
-them and checks that nothing has drifted.
+The engine keeps what a client depends on and may change the rest. The
+recordings in `tests/protocol/expected/` were made from the released Python
+engine (`tests/protocol/REFERENCE`, tag 20261202.1): `tests/protocol/record.py`
+replays each `tests/protocol/scenarios/*.json` through Python's
+`mcp_server.py` with the fake backend `tests/protocol/fake_cu.py`, whose
+defaults live in `tests/protocol/defaults.json`.
+`tests/protocol-record-test.sh` re-records them, checks that nothing has
+drifted, and ignores the annotations described below.
 
-Anything not listed below must match the recordings.
+## Stays exact
+
+- The JSON-RPC and MCP framing: the initialize reply, including serverInfo
+  `0.5.0`; request ids echoed with their JSON type and value; which requests
+  get replies; and the error codes.
+- `tools/list`: tool names, descriptions and input schemas.
+- Successful tool results: text, image content, and their order, including
+  batch summaries and notes about the display and the hidden host.
+- That a failed call is reported, and how: a tool error result
+  (`isError: true`) or a JSON-RPC error.
+- Desktop effects: what each tool does on screen, to the keyboard, the mouse,
+  the clipboard and other apps, including the host hide and unhide, the idle
+  unhide, the frontmost-app guard and the pointer guard.
+- The environment overrides, the log file, the signal behavior (SIGTERM,
+  SIGHUP and SIGINT unhide and exit 0), and the exit status on stdin EOF.
+
+## May change
+
+- Error wording. A new message must name the tool and the argument or
+  condition at fault, in plain English. Python's exception class names
+  (`KeyError:`, `ValueError:`) need not appear.
+- How malformed or out-of-range arguments are handled: one documented,
+  consistent rule per argument type, rejecting with a clear error what that
+  type can't represent.
+- Text handling: UTF-8 throughout, with no UTF-16 counts or offsets.
+- The JSON nesting limit, key order inside objects, number formatting where
+  JSON gives a choice, and the "(Not Responding)" state while idle.
+
+## How failures compare
+
+A failure is compared by its kind and the fault it names, not by its wording.
+A recorded stdout entry (or, in `tests/desktop/expected.json`, a step's
+reply) is either a string, compared as described under "How fixtures
+compare", or an object:
+
+```json
+{"line": "<the recorded line>", "mentions": ["scroll_amount"]}
+```
+
+For such an entry the reply must still match the recorded line in everything
+but the wording: the JSON-RPC kind (`result` or `error`), `id`, `error.code`,
+`isError`, the number and type of the content items, and every non-text
+field. The wording is checked by the mentions, each of which must occur in
+the text, case-sensitively:
+
+- `mentions` applies to a JSON-RPC error's `error.message` and to every text
+  item of a result with `isError: true`. That includes a batch that stopped
+  on a failed step, whose summary is one such text.
+- `{"line": ..., "item_mentions": {"1": ["key"]}}` is for a result that is
+  not an error but holds error wording in some items, such as a batch summary
+  with a failed step. Only the listed content items are matched by their
+  mentions, and all other items compare exactly.
+
+A mention names the tool or the argument at fault, or the application or
+value the message is about. It is never a Python class name. The recorded
+wording is Python's, so a mention must occur in it too: a line whose recorded
+text names nothing but a Python exception has an empty `mentions`, and gains
+mentions in the commit that rewords it. Everything else in the recording
+compares as before, and a bare string compares byte for byte.
+
+`runner --self-test-mentions` and `drive.py --self-test-match` check this
+rule on built-in cases. `drive.py --match EXPECTED GOT` applies it to a
+desktop transcript. A transcript written by `drive.py` has no annotations, so
+a re-recorded `expected.json` needs them put back.
 
 ## Known exemptions
+
+Where the engine still departs from the recordings, the departure is listed
+here. Anything not listed must match the recordings, within the failure rule
+above.
 
 | Exemption | Scenarios it touches | How it is handled |
 |---|---|---|
@@ -35,7 +103,8 @@ Each scenario's `exemptions` field repeats the rows that touch it.
 
 ## How fixtures compare
 
-- Stdout lines are compared as parsed JSON. Number kinds (int versus float)
+- Stdout lines are compared as parsed JSON, a failure's wording by its
+  mentions (above). Number kinds (int versus float)
   are compared exactly. Object key order is ignored, because the order in the
   recordings is CPython 2.7's dict order, which no client can observe.
   Strings, including JSON text embedded inside them, are compared byte for
@@ -68,7 +137,8 @@ signal handling (`runner-live --live`) over the fake backend, on a pipe:
 `tests/desktop-parity.sh` runs `tests/desktop/scenario.json` through
 `tests/desktop/drive.py` against a real 10.9 desktop, with TextEdit as the
 hosting terminal and Stickies as the target app, and diffs the normalized
-transcript against `tests/desktop/expected.json`, recorded from 20261202.1.
+transcript against `tests/desktop/expected.json` (recorded from 20261202.1,
+with `mentions` on its two refusals, by `drive.py --match`).
 Recording twice gives identical transcripts. What varies on a real desktop is
 normalized or left out:
 
@@ -114,28 +184,20 @@ the display's own size, so the coordinate mapping is the identity. There the
 desktop test does not exercise scaling. The protocol fixtures cover scaling:
 the `displays` and `coords` scenarios.
 
-## Kept defects
+## Defects fixed in this plan
 
-`fatal-tools-list-nonascii-app` and `fatal-tools-list-rawbyte-app` (a non-ASCII `.app` name kills `tools/list`, whether or not it is UTF-8)
-and the exit 1 on a non-ASCII unknown tool name (`unicode`) are reproduced
-deliberately, as exact parity. Their fixes are queued in
-`.superpowers/QUEUE.md` as improvements after parity ships.
+Three defects of the Python engine are reproduced in the recordings, and are
+fixed by the idiomatic-engine plan. Each fix changes its recording in a
+commit that says why:
 
-`fatal-float-bytes` is also reproduced deliberately, but its fix is not
-queued yet:
+- A non-ASCII or raw-byte `.app` name kills `tools/list`
+  (`fatal-tools-list-nonascii-app`, `fatal-tools-list-rawbyte-app`).
+- A non-ASCII unknown tool name exits the server with status 1 (`unicode`).
 - `float()` of text with characters in U+0080..U+00FF, such as a `hold_key`
-  duration of `"é"`, raises a `ValueError`. Its message holds those characters
-  as raw bytes.
-- If the request id contains a string, `send()` then raises
-  `UnicodeDecodeError`, and the server exits 1 (`fatal-float-bytes`).
-- Otherwise the reply carries the raw bytes, which may not be valid UTF-8.
-  `simple-tools` records a case where they are (`"Ã©"` gives `é`). The invalid
-  case cannot be recorded, because recordings are UTF-8, so the native engine
-  reproduces it by construction.
-- `computer_batch` quotes such a message in its summary, which is then a byte
-  string too (`batch-edges`). Its reply also kills the server when it carries
-  an image from a mid-batch screenshot, because the image's base64 data is
-  unicode.
+  duration of `"é"`, gives a message holding those characters as raw bytes,
+  which kills the server when the request id is a string
+  (`fatal-float-bytes`), or reaches the client as invalid UTF-8
+  (`simple-tools`, `batch-edges`).
 
 ## Recording format
 

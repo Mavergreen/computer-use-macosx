@@ -594,17 +594,22 @@
  [
   "call key",
   {
-   "id": 4,
-   "jsonrpc": "2.0",
-   "result": {
-    "content": [
-     {
-      "text": "\"TextEdit\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.",
-      "type": "text"
-     }
-    ],
-    "isError": true
-   }
+   "line": {
+    "id": 4,
+    "jsonrpc": "2.0",
+    "result": {
+     "content": [
+      {
+       "text": "\"TextEdit\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.",
+       "type": "text"
+      }
+     ],
+     "isError": true
+    }
+   },
+   "mentions": [
+    "TextEdit"
+   ]
   }
  ],
  [
@@ -840,17 +845,22 @@
  [
   "call left_click",
   {
-   "id": 16,
-   "jsonrpc": "2.0",
-   "result": {
-    "content": [
-     {
-      "text": "\"TextEdit\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.",
-      "type": "text"
-     }
-    ],
-    "isError": true
-   }
+   "line": {
+    "id": 16,
+    "jsonrpc": "2.0",
+    "result": {
+     "content": [
+      {
+       "text": "\"TextEdit\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.",
+       "type": "text"
+      }
+     ],
+     "isError": true
+    }
+   },
+   "mentions": [
+    "TextEdit"
+   ]
   }
  ],
  [

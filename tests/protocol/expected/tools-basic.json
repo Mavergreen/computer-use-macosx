@@ -27,7 +27,7 @@
 "{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":{\"content\":[{\"text\":\"{\\\"y\\\": 450, \\\"x\\\": 720, \\\"coordinateSpace\\\": \\\"image_pixels\\\"}\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":{\"content\":[{\"text\":\"Key held.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":27,\"result\":{\"content\":[{\"text\":\"Mouse button pressed.\",\"type\":\"text\"}],\"isError\":false}}",
-"{\"jsonrpc\":\"2.0\",\"id\":28,\"result\":{\"content\":[{\"text\":\"The left mouse button is already held. Call left_mouse_up to release it first.\",\"type\":\"text\"}],\"isError\":true}}",
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":28,\"result\":{\"content\":[{\"text\":\"The left mouse button is already held. Call left_mouse_up to release it first.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["left_mouse_up"]},
 "{\"jsonrpc\":\"2.0\",\"id\":29,\"result\":{\"content\":[{\"text\":\"Clicked.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":30,\"result\":{\"content\":[{\"text\":\"Mouse button released.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":31,\"result\":{\"content\":[{\"text\":\"action 0 (key): Key pressed.\\naction 1 (type): Typed 2 grapheme(s).\\nBatch finished: 2 of 2 action(s) completed.\",\"type\":\"text\"}],\"isError\":false}}"

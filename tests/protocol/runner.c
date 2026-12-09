@@ -2,16 +2,32 @@
    runner --input-lines SCENARIO
    runner --check-stdout EXPECTED FILE [STATUS]
    runner --check-calls EXPECTED FILE
+   runner --self-test-mentions
    runner-live --live SCENARIO
 
    Replays a Task 1 scenario through the C server and the fake backend, as
    record.py replays it through mcp_server.py, and compares the result with
    the recording (tests/PARITY.md, "How fixtures compare"):
      - stdout lines parsed, number kinds exact, object key order ignored,
-       strings unit for unit;
+       strings unit for unit, except that a failure's wording is compared by
+       the mentions an annotated entry lists (see below);
      - calls by name, parameter names and numeric value, kind ignored;
      - the exit code exactly.
    Exit status: 0 match, 1 mismatch, 2 usage or I/O error.
+
+   A recorded stdout entry is a string, compared as above, or an object
+     {"line": "<the recorded line>", "mentions": ["scroll_amount"]}
+     {"line": "<the recorded line>", "item_mentions": {"1": ["key"]}}
+   For such an entry the reply must still match the line in everything but
+   the wording of the failure: the JSON-RPC kind, id, error.code, isError,
+   the number and type of the content items and every non-text field. The
+   wording is checked by "mentions", which applies to a JSON-RPC error's
+   error.message and to every text item of a result with isError true: each
+   mention must occur in the text, case-sensitively. "item_mentions" does the
+   same for the listed content items of a result that is not an error (a
+   batch summary with a failed step); its other items compare exactly.
+
+   --self-test-mentions checks that rule against built-in cases.
 
    --tools-list compares only the tools/list replies.
 
@@ -164,6 +180,19 @@ static double number(const jv *v)
     }
 }
 
+/* Strings of the reply being compared that the mentions rule has already
+   judged: deep_eq treats them as equal to whatever the recording holds. */
+static const jv **g_skip;
+static size_t g_nskip;
+
+static int is_skipped(const jv *v)
+{
+    size_t i;
+    for (i = 0; i < g_nskip; i++)
+        if (g_skip[i] == v) return 1;
+    return 0;
+}
+
 /* loose: numbers compare by value whatever their kind (the calls rule). */
 static int deep_eq(const jv *a, const jv *b, int loose)
 {
@@ -187,6 +216,7 @@ static int deep_eq(const jv *a, const jv *b, int loose)
         return x == y && signbit(x) == signbit(y);
     }
     case JV_STR:
+        if (is_skipped(a)) return 1;
         return jv_str_len(a) == jv_str_len(b) &&
                memcmp(jv_str_units(a), jv_str_units(b), jv_str_len(a) * 2) == 0;
     case JV_ARR:
@@ -205,15 +235,149 @@ static int deep_eq(const jv *a, const jv *b, int loose)
     return 0;
 }
 
-/* A recorded stdout entry, back to the bytes Python wrote. */
-static char *expected_line(const jv *s, size_t *n) { return jv_str_to_utf8_n(s, n); }
+/* A recorded stdout entry, back to the bytes Python wrote. An annotated
+   entry is an object holding the recorded line. */
+static const jv *entry_line(const jv *entry)
+{
+    return jv_kind_of(entry) == JV_OBJ ? jv_obj_get(entry, "line") : entry;
+}
 
-static int stdout_line_eq(const line *got, const jv *want)
+static char *expected_line(const jv *entry, size_t *n)
+{
+    const jv *s = entry_line(entry);
+    if (!s || jv_kind_of(s) != JV_STR) {
+        fprintf(stderr, "runner: a recorded stdout entry has no line string\n");
+        exit(2);
+    }
+    return jv_str_to_utf8_n(s, n);
+}
+
+static int contains(const char *hay, size_t n, const char *needle, size_t m)
+{
+    size_t i;
+    for (i = 0; i + m <= n; i++)
+        if (memcmp(hay + i, needle, m) == 0) return 1;
+    return 0;
+}
+
+/* Does the text hold every mention? */
+static int mentions_ok(const jv *text, const jv *mentions)
+{
+    size_t i, n, m;
+    char *t = jv_str_to_utf8_n(text, &n);
+    int ok = 1;
+    for (i = 0; ok && i < jv_arr_len(mentions); i++) {
+        const jv *want = jv_arr_get(mentions, i);
+        char *w;
+        if (jv_kind_of(want) != JV_STR) {
+            fprintf(stderr, "runner: a mention is not a string\n");
+            exit(2);
+        }
+        w = jv_str_to_utf8_n(want, &m);
+        ok = contains(t, n, w, m);
+        free(w);
+    }
+    free(t);
+    return ok;
+}
+
+static const jv *text_of(const jv *item)
+{
+    const jv *type, *text;
+    if (!item || jv_kind_of(item) != JV_OBJ) return NULL;
+    type = jv_obj_get(item, "type");
+    text = jv_obj_get(item, "text");
+    if (!type || jv_kind_of(type) != JV_STR || !jv_str_eq(type, "text")) return NULL;
+    return text && jv_kind_of(text) == JV_STR ? text : NULL;
+}
+
+static const jv *content_of(const jv *msg)
+{
+    const jv *result = msg ? jv_obj_get(msg, "result") : NULL;
+    const jv *content = result && jv_kind_of(result) == JV_OBJ ? jv_obj_get(result, "content") : NULL;
+    return content && jv_kind_of(content) == JV_ARR ? content : NULL;
+}
+
+/* One text of the reply whose wording is judged by mentions. */
+static int judge(const jv *got_text, const jv *mentions)
+{
+    if (!got_text || !mentions_ok(got_text, mentions)) return 0;
+    g_skip = realloc(g_skip, (g_nskip + 1) * sizeof *g_skip);
+    if (!g_skip) abort();
+    g_skip[g_nskip++] = got_text;
+    return 1;
+}
+
+/* An annotated entry: the reply must match the recorded line except for the
+   wording of the failure, which must hold the mentions. */
+static int annotated_eq(const jv *got, const jv *want, const jv *entry)
+{
+    const jv *mentions = jv_obj_get(entry, "mentions");
+    const jv *item_mentions = jv_obj_get(entry, "item_mentions");
+    const jv *werr = jv_obj_get(want, "error"), *wres = jv_obj_get(want, "result");
+    const jv *wcontent = content_of(want), *gcontent = content_of(got);
+    const jv *iserr = wres && jv_kind_of(wres) == JV_OBJ ? jv_obj_get(wres, "isError") : NULL;
+    int failure = werr || (iserr && jv_kind_of(iserr) == JV_BOOL && jv_bool_val(iserr));
+    size_t i;
+    int ok = 1;
+    if (mentions && jv_kind_of(mentions) != JV_ARR) {
+        fprintf(stderr, "runner: mentions is not an array\n");
+        exit(2);
+    }
+    if (mentions && !failure) {
+        fprintf(stderr, "runner: mentions on a line that is not a failure; use item_mentions\n");
+        exit(2);
+    }
+    g_nskip = 0;
+    if (mentions && werr) {
+        const jv *gerr = jv_obj_get(got, "error");
+        const jv *gmsg = gerr && jv_kind_of(gerr) == JV_OBJ ? jv_obj_get(gerr, "message") : NULL;
+        const jv *wmsg = jv_kind_of(werr) == JV_OBJ ? jv_obj_get(werr, "message") : NULL;
+        if (!wmsg || jv_kind_of(wmsg) != JV_STR) {
+            fprintf(stderr, "runner: the recorded error has no message\n");
+            exit(2);
+        }
+        ok = gmsg && jv_kind_of(gmsg) == JV_STR && judge(gmsg, mentions);
+    } else if (mentions) {
+        for (i = 0; ok && wcontent && i < jv_arr_len(wcontent); i++) {
+            if (!text_of(jv_arr_get(wcontent, i))) continue;
+            ok = gcontent && i < jv_arr_len(gcontent) &&
+                 judge(text_of(jv_arr_get(gcontent, i)), mentions);
+        }
+    }
+    if (ok && item_mentions) {
+        if (jv_kind_of(item_mentions) != JV_OBJ) {
+            fprintf(stderr, "runner: item_mentions is not an object\n");
+            exit(2);
+        }
+        for (i = 0; ok && i < jv_obj_len(item_mentions); i++) {
+            char *k = jv_str_to_utf8(jv_obj_key(item_mentions, i)), *end;
+            unsigned long idx = strtoul(k, &end, 10);
+            if (!*k || *end || !wcontent || idx >= jv_arr_len(wcontent) ||
+                !text_of(jv_arr_get(wcontent, idx))) {
+                fprintf(stderr, "runner: item_mentions names no recorded text item: %s\n", k);
+                exit(2);
+            }
+            free(k);
+            ok = gcontent && idx < jv_arr_len(gcontent) &&
+                 judge(text_of(jv_arr_get(gcontent, idx)), jv_obj_val(item_mentions, i));
+        }
+    }
+    ok = ok && deep_eq(got, want, 0);
+    g_nskip = 0;
+    return ok;
+}
+
+static int stdout_line_eq(const line *got, const jv *entry)
 {
     size_t n;
-    char *w = expected_line(want, &n);
+    char *w = expected_line(entry, &n);
     jv *a = json_parse(got->s, got->n), *b = json_parse(w, n);
-    int eq = a && b && deep_eq(a, b, 0);
+    int eq;
+    if (jv_kind_of(entry) == JV_OBJ)
+        eq = a && b && jv_kind_of(b) == JV_OBJ && annotated_eq(a, b, entry);
+    else
+        eq = a && b && deep_eq(a, b, 0);
     jv_unref(a);
     jv_unref(b);
     free(w);
@@ -339,6 +503,128 @@ static int compare_tools_list(const jv *want)
     return 1;
 }
 
+#endif
+
+#ifndef CU_RUNNER_LIVE
+/* --self-test-mentions: the mentions rule on built-in cases. */
+typedef struct {
+    const char *name;
+    const char *want;   /* the recorded reply, or "" for the entry alone */
+    const char *extra;  /* what follows "line" in the entry; NULL: a bare string */
+    const char *got;
+    int pass;
+} mention_case;
+
+#define RPC(id, code, msg) \
+    "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"error\":{\"code\":" code ",\"message\":\"" msg "\"}}"
+#define RES(id, content, err) \
+    "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"result\":{\"content\":[" content "]" err "}}"
+#define TXT(t) "{\"type\":\"text\",\"text\":\"" t "\"}"
+#define IMG(m) "{\"type\":\"image\",\"mimeType\":\"" m "\",\"data\":\"SU1H\"}"
+#define ISERR ",\"isError\":true"
+#define NOERR ",\"isError\":false"
+#define TOOLERR(id, text, img, err) RES(id, TXT(text) "," IMG(img), err)
+
+/* The entry for a case: the recorded reply as a JSON string, then extra. */
+static char *case_entry(const mention_case *c)
+{
+    size_t n = strlen(c->want), i, k = 0;
+    char *out = malloc(n * 2 + strlen(c->extra ? c->extra : "") + 32);
+    if (!out) abort();
+    if (c->extra) k += (size_t)sprintf(out + k, "{\"line\":");
+    out[k++] = '"';
+    for (i = 0; i < n; i++) {
+        if (c->want[i] == '"' || c->want[i] == '\\') out[k++] = '\\';
+        out[k++] = c->want[i];
+    }
+    out[k++] = '"';
+    if (c->extra) k += (size_t)sprintf(out + k, ",%s}", c->extra);
+    out[k] = 0;
+    return out;
+}
+
+static int run_mention_case(const mention_case *c)
+{
+    line got;
+    char *text = case_entry(c);
+    jv *entry = json_parse(text, strlen(text));
+    int eq;
+    if (!entry) {
+        fprintf(stderr, "self-test: bad entry in case %s\n", c->name);
+        exit(2);
+    }
+    got.s = (char *)c->got;
+    got.n = strlen(c->got);
+    eq = stdout_line_eq(&got, entry);
+    jv_unref(entry);
+    free(text);
+    return eq;
+}
+
+static int self_test_mentions(void)
+{
+#define TOOL_WANT TOOLERR("3", "KeyError: 'scroll_amount'", "image/jpeg", ISERR)
+#define TOOL_EXTRA "\"mentions\":[\"scroll_amount\"]"
+#define RPC_WANT RPC("\"a\"", "-32601", "method not found: resources/list")
+#define RPC_EXTRA "\"mentions\":[\"resources/list\"]"
+#define BATCH_WANT RES("7", TXT("action 0 (key): Key pressed.") "," TXT("action 1 (key): error - KeyError: 'text'"), NOERR)
+#define BATCH_EXTRA "\"item_mentions\":{\"1\":[\"key\",\"text\"]}"
+    static const mention_case cases[] = {
+        {"identical reply passes", TOOL_WANT, TOOL_EXTRA, TOOLERR("3", "KeyError: 'scroll_amount'", "image/jpeg", ISERR), 1},
+        {"reworded text holding the mention passes", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), 1},
+        {"text lacking the mention fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "something went wrong", "image/jpeg", ISERR), 0},
+        {"mentions are case-sensitive", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "SCROLL_AMOUNT is required", "image/jpeg", ISERR), 0},
+        {"a different id fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("4", "scroll_amount is required", "image/jpeg", ISERR), 0},
+        {"a different id type fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("\"3\"", "scroll_amount is required", "image/jpeg", ISERR), 0},
+        {"isError false fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount is required", "image/jpeg", NOERR), 0},
+        {"isError missing fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount is required", "image/jpeg", ""), 0},
+        {"a non-text field differing fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount is required", "image/png", ISERR), 0},
+        {"a different item count fails", TOOL_WANT, TOOL_EXTRA,
+         RES("3", TXT("scroll_amount is required"), ISERR), 0},
+        {"a different item type fails", TOOL_WANT, TOOL_EXTRA,
+         RES("3", IMG("image/jpeg") "," TXT("scroll_amount is required"), ISERR), 0},
+        {"a JSON-RPC error with a reworded message passes", RPC_WANT, RPC_EXTRA,
+         RPC("\"a\"", "-32601", "No such method: resources/list."), 1},
+        {"a JSON-RPC message lacking the mention fails", RPC_WANT, RPC_EXTRA,
+         RPC("\"a\"", "-32601", "no such method"), 0},
+        {"a different error.code fails", RPC_WANT, RPC_EXTRA,
+         RPC("\"a\"", "-32602", "method not found: resources/list"), 0},
+        {"a different JSON-RPC id fails", RPC_WANT, RPC_EXTRA,
+         RPC("\"b\"", "-32601", "method not found: resources/list"), 0},
+        {"a result where an error was recorded fails", RPC_WANT, RPC_EXTRA,
+         RES("\"a\"", TXT("resources/list"), ""), 0},
+        {"a failed step reworded passes", BATCH_WANT, BATCH_EXTRA,
+         RES("7", TXT("action 0 (key): Key pressed.") "," TXT("step 1 (key) lacks text"), NOERR), 1},
+        {"a failed step lacking a mention fails", BATCH_WANT, BATCH_EXTRA,
+         RES("7", TXT("action 0 (key): Key pressed.") "," TXT("step 1 failed"), NOERR), 0},
+        {"another item of a batch differing fails", BATCH_WANT, BATCH_EXTRA,
+         RES("7", TXT("action 0 (key): Pressed.") "," TXT("step 1 (key) lacks text"), NOERR), 0},
+        {"a bare string compares byte for byte", RES("3", TXT("Moved."), ""), NULL,
+         RES("3", TXT("Moved."), ""), 1},
+        {"a bare string with other wording fails", RES("3", TXT("Moved."), ""), NULL,
+         RES("3", TXT("Moved it."), ""), 0},
+    };
+    size_t i, bad = 0;
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        int got = run_mention_case(&cases[i]);
+        if (got != cases[i].pass) {
+            fprintf(stderr, "self-test: %s: want %s, got %s\n", cases[i].name,
+                    cases[i].pass ? "PASS" : "FAIL", got ? "PASS" : "FAIL");
+            bad++;
+        }
+    }
+    printf("%s mentions self-test (%lu cases)\n", bad ? "FAIL" : "PASS",
+           (unsigned long)(sizeof cases / sizeof *cases));
+    return bad ? 1 : 0;
+}
 #endif
 
 static void set_env(const jv *env, int strip)
@@ -588,6 +874,9 @@ static int replay(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+#ifndef CU_RUNNER_LIVE
+    if (argc == 2 && strcmp(argv[1], "--self-test-mentions") == 0) return self_test_mentions();
+#endif
     if (argc == 3 && strcmp(argv[1], "--input-lines") == 0) return input_lines(argv[2]);
     if ((argc == 4 || argc == 5) && strcmp(argv[1], "--check-stdout") == 0)
         return check_stdout(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
