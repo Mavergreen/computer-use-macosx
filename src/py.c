@@ -167,6 +167,46 @@ char *py_repr_bytes(const char *s, size_t n)
 
 char *py_float_repr(double x) { return json_float_repr(x); }
 
+static void repr_into(sb *b, const jv *v)
+{
+    char buf[32], *s;
+    size_t i;
+    switch (jv_kind_of(v)) {
+    case JV_NULL: sb_puts(b, "None"); break;
+    case JV_BOOL: sb_puts(b, jv_bool_val(v) ? "True" : "False"); break;
+    case JV_INT: snprintf(buf, sizeof buf, "%lld", jv_int_val(v)); sb_puts(b, buf); break;
+    case JV_LONG: sb_puts(b, jv_long_text(v)); sb_puts(b, "L"); break;
+    case JV_FLOAT: s = py_float_repr(jv_float_val(v)); sb_puts(b, s); free(s); break;
+    case JV_STR: s = py_repr_unicode(v); sb_puts(b, s); free(s); break;
+    case JV_ARR:
+        sb_puts(b, "[");
+        for (i = 0; i < jv_arr_len(v); i++) {
+            if (i) sb_puts(b, ", ");
+            repr_into(b, jv_arr_get(v, i));
+        }
+        sb_puts(b, "]");
+        break;
+    case JV_OBJ:
+        /* Python shows a dict in hash order; this is insertion order. */
+        sb_puts(b, "{");
+        for (i = 0; i < jv_obj_len(v); i++) {
+            if (i) sb_puts(b, ", ");
+            repr_into(b, jv_obj_key(v, i));
+            sb_puts(b, ": ");
+            repr_into(b, jv_obj_val(v, i));
+        }
+        sb_puts(b, "}");
+        break;
+    }
+}
+
+char *py_repr(const jv *v)
+{
+    sb b = { NULL, 0, 0 };
+    repr_into(&b, v);
+    return sb_finish(&b);
+}
+
 char *py_format_g(double x)
 {
     char t[40];
@@ -409,7 +449,7 @@ static int float_from_buffer(const char *buf, double *out, cu_exc *e)
     const char *s = buf, *last = buf + strlen(buf), *end;
     double x;
     while (s < last && c_isspace(*s)) s++;
-    while (s < last - 1 && c_isspace(last[-1])) last--;
+    while (last - s > 1 && c_isspace(last[-1])) last--;
     x = ascii_strtod(s, &end);
     if (end == s) {
         cu_raise(e, "ValueError", "could not convert string to float: %.200s", s);

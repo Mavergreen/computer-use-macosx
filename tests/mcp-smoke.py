@@ -5,7 +5,7 @@ from __future__ import print_function
 
 import json
 import os
-import runpy
+import re
 import shutil
 import subprocess
 import sys
@@ -13,11 +13,59 @@ import tempfile
 import threading
 
 
-def schemas(tools):
-    return [(tool["name"], tool["inputSchema"]) for tool in tools]
+SUFFIX = re.compile(u" Available applications on this machine: (.*)\\.$", re.S)
 
 
-def check(executable, source):
+def strip_suffix(value, found):
+    if isinstance(value, dict):
+        return dict((k, strip_suffix(v, found)) for k, v in value.items())
+    if isinstance(value, list):
+        return [strip_suffix(v, found) for v in value]
+    if isinstance(value, basestring):
+        match = SUFFIX.search(value)
+        if match:
+            found.append(match.group(0))
+            return value[:match.start()]
+    return value
+
+
+def schemas(tools, found):
+    return [(tool["name"], strip_suffix(tool["inputSchema"], found)) for tool in tools]
+
+
+def recorded_tools(handshake):
+    with open(handshake) as f:
+        recording = json.load(f)
+    for line in recording["stdout"]:
+        result = json.loads(line).get("result") or {}
+        if "tools" in result:
+            return result["tools"]
+    raise AssertionError("no tools/list reply in " + handshake)
+
+
+def installed_apps():
+    seen = []
+    for d in ("/Applications", "/Applications/Utilities",
+              os.path.expanduser("~/Applications")):
+        try:
+            entries = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for e in entries:
+            if e.endswith(".app") and e[:-4] not in seen:
+                seen.append(e[:-4])
+    return seen[:80]
+
+
+def host_suffix():
+    apps = installed_apps()
+    if not apps:
+        return []
+    return [u" Available applications on this machine: {0}.".format(
+        ", ".join(apps).decode("utf-8"))]
+
+
+def check(executable, handshake):
     version = "2024-11-05"
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -28,8 +76,7 @@ def check(executable, source):
     ]
     work = tempfile.mkdtemp(prefix="computer-use-mcp.")
     try:
-        os.environ["CU_MAVERICKS_LOG"] = os.path.join(work, "source.log")
-        expected_tools = schemas(runpy.run_path(source)["TOOLS"])
+        expected_tools = schemas(recorded_tools(handshake), [])
         env = dict(os.environ, CU_MAVERICKS_LOG=os.path.join(work, "server.log"))
         child = subprocess.Popen(
             [executable], cwd=work, env=env, stdin=subprocess.PIPE,
@@ -58,7 +105,9 @@ def check(executable, source):
         assert hello["serverInfo"]["name"] == "computer-use-macosx", hello
         assert hello["protocolVersion"] == version, hello
         assert hello["capabilities"] == {"tools": {}}, hello
-        assert schemas(replies[1]["result"]["tools"]) == expected_tools, "tool schemas differ"
+        live_suffix = []
+        assert schemas(replies[1]["result"]["tools"], live_suffix) == expected_tools, "tool schemas differ"
+        assert live_suffix == host_suffix(), "installed-apps suffix differs: {0!r}".format(live_suffix)
         print("MCP initialize, tools/list and clean shutdown passed")
     finally:
         shutil.rmtree(work)
@@ -68,4 +117,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: mcp-smoke.py EXECUTABLE")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    check(os.path.abspath(sys.argv[1]), os.path.join(root, "src", "mcp_server.py"))
+    check(os.path.abspath(sys.argv[1]), os.path.join(root, "tests", "protocol", "expected", "handshake.json"))

@@ -40,7 +40,7 @@ static int g_raw_text;
 
 typedef struct { char *s; size_t n, cap; } sbuf;
 
-/* port: mcp_server._call_tool (building the byte strings of str.format) */
+/* helper: byte-buffer append for mcp_server._call_tool (building the byte strings of str.format) */
 static void sb_add(sbuf *b, const char *s, size_t n)
 {
     if (b->n + n + 1 > b->cap) {
@@ -55,10 +55,10 @@ static void sb_add(sbuf *b, const char *s, size_t n)
     b->s[b->n] = 0;
 }
 
-/* port: mcp_server._call_tool (building the byte strings of str.format) */
+/* helper: byte-buffer append of a C string for mcp_server._call_tool (building the byte strings of str.format) */
 static void sb_str(sbuf *b, const char *s) { sb_add(b, s, strlen(s)); }
 
-/* port: mcp_server._call_tool (building the byte strings of str.format) */
+/* helper: byte-buffer finish for mcp_server._call_tool (building the byte strings of str.format) */
 static char *sb_done(sbuf *b)
 {
     if (!b->s) sb_add(b, "", 0);
@@ -67,7 +67,7 @@ static char *sb_done(sbuf *b)
 
 typedef struct { uint16_t *u; size_t n, cap; } ubuf;
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: unicode-buffer append of UTF-16 units for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static void ub_units(ubuf *b, const uint16_t *u, size_t n)
 {
     if (b->n + n > b->cap) {
@@ -81,10 +81,10 @@ static void ub_units(ubuf *b, const uint16_t *u, size_t n)
     b->n += n;
 }
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: unicode-buffer append of a JSON string for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static void ub_jv(ubuf *b, const jv *str) { ub_units(b, jv_str_units(str), jv_str_len(str)); }
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: JSON string from UTF-8 for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static jv *S(const char *utf8)
 {
     jv *v = jv_str_utf8(utf8);
@@ -92,7 +92,7 @@ static jv *S(const char *utf8)
     return v;
 }
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: unicode-buffer append of UTF-8 for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static void ub_utf8(ubuf *b, const char *utf8)
 {
     jv *v = S(utf8);
@@ -100,7 +100,7 @@ static void ub_utf8(ubuf *b, const char *utf8)
     jv_unref(v);
 }
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: unicode-buffer finish for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static jv *ub_done(ubuf *b)
 {
     jv *v = jv_str_u16(b->u, b->n);
@@ -110,7 +110,7 @@ static jv *ub_done(ubuf *b)
     return v;
 }
 
-/* port: mcp_server._t_open_application (building the unicode of u'...'.format) */
+/* helper: unicode-buffer free for mcp_server._t_open_application (building the unicode of u'...'.format) */
 static void ub_free(ubuf *b)
 {
     free(b->u);
@@ -120,41 +120,15 @@ static void ub_free(ubuf *b)
 
 /* ---- Python builtins the handlers lean on --------------------------------- */
 
-/* port: mcp_server._call_tool (repr() of a value, as "{0}".format shows a list or dict) */
+/* helper: repr() into a byte buffer for mcp_server._call_tool (repr() of a value, as "{0}".format shows a list or dict) */
 static void repr_into(sbuf *b, const jv *v)
 {
-    char buf[32], *s;
-    size_t i;
-    switch (jv_kind_of(v)) {
-    case JV_NULL: sb_str(b, "None"); break;
-    case JV_BOOL: sb_str(b, jv_bool_val(v) ? "True" : "False"); break;
-    case JV_INT: snprintf(buf, sizeof buf, "%lld", jv_int_val(v)); sb_str(b, buf); break;
-    case JV_LONG: sb_str(b, jv_long_text(v)); sb_str(b, "L"); break;
-    case JV_FLOAT: s = py_float_repr(jv_float_val(v)); sb_str(b, s); free(s); break;
-    case JV_STR: s = py_repr_unicode(v); sb_str(b, s); free(s); break;
-    case JV_ARR:
-        sb_str(b, "[");
-        for (i = 0; i < jv_arr_len(v); i++) {
-            if (i) sb_str(b, ", ");
-            repr_into(b, jv_arr_get(v, i));
-        }
-        sb_str(b, "]");
-        break;
-    case JV_OBJ:
-        /* Python shows a dict in hash order; this is insertion order. */
-        sb_str(b, "{");
-        for (i = 0; i < jv_obj_len(v); i++) {
-            if (i) sb_str(b, ", ");
-            repr_into(b, jv_obj_key(v, i));
-            sb_str(b, ": ");
-            repr_into(b, jv_obj_val(v, i));
-        }
-        sb_str(b, "}");
-        break;
-    }
+    char *s = py_repr(v);
+    sb_str(b, s);
+    free(s);
 }
 
-/* port: mcp_server._call_tool (str() of a non-string "{0}".format argument; ASCII) */
+/* helper: str() into a byte buffer for mcp_server._call_tool (str() of a non-string "{0}".format argument; ASCII) */
 static void str_into(sbuf *b, const jv *v)
 {
     char buf[40];
@@ -176,7 +150,7 @@ static void str_into(sbuf *b, const jv *v)
     }
 }
 
-/* port: mcp_server._call_tool (one "{0}" field of str.format or unicode.format).
+/* helper: one format field into a unicode buffer for mcp_server._call_tool (one "{0}" field of str.format or unicode.format).
    A unicode argument to a byte-string format must be ASCII. */
 static int fmt_arg(ubuf *u, const jv *v, int unicode_fmt, cu_exc *e)
 {
@@ -192,7 +166,7 @@ static int fmt_arg(ubuf *u, const jv *v, int unicode_fmt, cu_exc *e)
     return 1;
 }
 
-/* port: mcp_server._t_type (len()) */
+/* helper: len() for mcp_server._t_type (len()) */
 static int py_len(const jv *v, long long *out, cu_exc *e)
 {
     switch (jv_kind_of(v)) {
@@ -205,7 +179,7 @@ static int py_len(const jv *v, long long *out, cu_exc *e)
     }
 }
 
-/* port: mcp_server._t_request_access (iter(): the items a for loop would see) */
+/* helper: iter() for mcp_server._t_request_access (iter(): the items a for loop would see) */
 static jv *py_iter(const jv *v, cu_exc *e)
 {
     jv *out;
@@ -228,7 +202,7 @@ static jv *py_iter(const jv *v, cu_exc *e)
     }
 }
 
-/* port: mcp_server._t_left_mouse_down (p["x"] as the number cu receives) */
+/* helper: a JSON number as a double for mcp_server._t_left_mouse_down (p["x"] as the number cu receives) */
 static double num_val(const jv *v)
 {
     switch (jv_kind_of(v)) {
@@ -239,7 +213,7 @@ static double num_val(const jv *v)
     }
 }
 
-/* port: mcp_server._host_focus_block (front == cu.HOST_BUNDLE).
+/* helper: unicode == byte-string comparison for mcp_server._host_focus_block (front == cu.HOST_BUNDLE).
    Python 2 finds a unicode string unequal to a non-ASCII byte string. */
 static int ustr_eq_bytes(const jv *v, const char *bytes)
 {
@@ -261,7 +235,7 @@ static jv *text_result(jv *text, int is_error)
     return r;
 }
 
-/* port: mcp_server.text_result (of a byte-string literal) */
+/* helper: text_result of a literal for mcp_server.text_result (of a byte-string literal) */
 static jv *text_result_s(const char *utf8, int is_error) { return text_result(S(utf8), is_error); }
 
 /* port: mcp_server.send */
@@ -274,7 +248,7 @@ static void send_obj(const jv *obj)
     free(s);
 }
 
-/* port: mcp_server.send (has json.dumps a unicode chunk to join?) */
+/* helper: unicode-chunk check for mcp_server.send (has json.dumps a unicode chunk to join?) */
 static int has_unicode(const jv *v)
 {
     size_t i;
@@ -289,7 +263,7 @@ static int has_unicode(const jv *v)
     }
 }
 
-/* port: mcp_server.send (does the reply hold an image block? Its base64
+/* helper: image-block check for mcp_server.send (does the reply hold an image block? Its base64
    data is unicode, as cu_actions returns it) */
 static int has_image(const jv *result)
 {
@@ -300,7 +274,7 @@ static int has_image(const jv *result)
     return 0;
 }
 
-/* port: mcp_server.send, for a tools/call reply whose text is a byte string
+/* helper: byte-string reply sender for mcp_server.send, for a tools/call reply whose text is a byte string
    with non-ASCII bytes (an exception message such as float(u'\xe9')'s, or
    a computer_batch summary quoting one), stored one unit per byte.
    json.dumps(ensure_ascii=False) keeps byte strings as they are, and
@@ -344,7 +318,7 @@ static int send_raw_reply(const jv *mid, jv *result)
     return 0;
 }
 
-/* port: mcp_server.send (the "{Type}: {msg}" result of an exception whose
+/* helper: byte-string reply sender for mcp_server.send (the "{Type}: {msg}" result of an exception whose
    message has non-ASCII bytes) */
 static int send_bytes_reply(const jv *mid, const char *text, size_t n)
 {
@@ -363,7 +337,7 @@ static int send_bytes_reply(const jv *mid, const char *text, size_t n)
 /* port: mcp_server._touch_activity */
 static void touch_activity(void) { g_last_activity = sys_now(); }
 
-/* port: mcp_server._host_focus_block ("cu.host_display_name() or
+/* helper: host name into a unicode buffer for mcp_server._host_focus_block ("cu.host_display_name() or
    cu.HOST_BUNDLE" as a unicode.format argument) */
 static int host_name_into(ubuf *u, cu_exc *e)
 {
@@ -541,7 +515,7 @@ static int host_point_block(const char *action, double sx, double sy, jv **blk, 
 
 typedef jv *(*handler_fn)(const jv *args, cu_exc *e);
 
-/* port: mcp_server._t_request_access (the {"app": a, "tier": "full"} list) */
+/* helper: granted-apps list for mcp_server._t_request_access (the {"app": a, "tier": "full"} list) */
 static jv *granted_list(const jv *items, const char *key, cu_exc *e)
 {
     jv *granted = jv_arr(), *g, *app;
@@ -855,7 +829,7 @@ static int is_num(const jv *v)
    cu.screenshot's result) */
 static const jv *shot_field(const jv *shot, const char *key) { return jv_obj_get(shot, key); }
 
-/* port: mcp_server._flat (int(round(d)) of a number already computed) */
+/* helper: int(round(d)) for mcp_server._flat (int(round(d)) of a number already computed) */
 static int flat_d(double d, double *out, cu_exc *e)
 {
     if (isnan(d)) {
@@ -900,7 +874,7 @@ static int true_div(double a, int a_float, const jv *b, double *out, cu_exc *e)
     return 1;
 }
 
-/* port: mcp_server._to_screen (x * dw / sw, with Python's TypeErrors) */
+/* helper: x * dw / sw scaling for mcp_server._to_screen (x * dw / sw, with Python's TypeErrors) */
 static int scale(const jv *x, const jv *num, const jv *den, double *out, cu_exc *e)
 {
     jv_kind k = jv_kind_of(x);
@@ -971,7 +945,7 @@ static int from_screen(double x, double y, double *ix, double *iy, cu_exc *e)
 
 /* ---- Python equality, str() and unicode methods --------------------------- */
 
-/* port: mcp_server._display_note (Python's == between two JSON values) */
+/* helper: Python == between JSON values for mcp_server._display_note (Python's == between two JSON values) */
 static int py_eq(const jv *a, const jv *b)
 {
     jv_kind ka = jv_kind_of(a), kb = jv_kind_of(b);
@@ -1009,7 +983,7 @@ static int py_eq(const jv *a, const jv *b)
     }
 }
 
-/* port: mcp_server._t_switch_display (str(d["displayId"]), as UTF-16) */
+/* helper: str() for mcp_server._t_switch_display (str(d["displayId"]), as UTF-16) */
 static jv *py_str(const jv *v, cu_exc *e)
 {
     sbuf b = { NULL, 0, 0 };
@@ -1024,7 +998,7 @@ static jv *py_str(const jv *v, cu_exc *e)
     return r;
 }
 
-/* port: mcp_server._t_switch_display (unicode.isspace, Unicode 5.2) */
+/* helper: unicode.isspace for mcp_server._t_switch_display (unicode.isspace, Unicode 5.2) */
 static int u_space(uint16_t c)
 {
     return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 ||
@@ -1032,7 +1006,7 @@ static int u_space(uint16_t c)
            c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
 }
 
-/* port: mcp_server._t_switch_display (unicode.strip) */
+/* helper: unicode.strip for mcp_server._t_switch_display (unicode.strip) */
 static jv *u_strip(const jv *s)
 {
     const uint16_t *u = jv_str_units(s);
@@ -1042,7 +1016,7 @@ static jv *u_strip(const jv *s)
     return jv_str_u16(u + a, b - a);
 }
 
-/* port: mcp_server._t_switch_display (unicode.lower). ASCII and Latin-1
+/* helper: unicode.lower for mcp_server._t_switch_display (unicode.lower). ASCII and Latin-1
    exactly, and U+0130, the one other character Python 2.7 lowers to ASCII;
    other letters are left as they are (tests/PARITY.md, Unicode lowercasing). */
 static jv *u_lower(const jv *s)
@@ -1093,7 +1067,7 @@ static jv *do_screenshot(int *transitioned, cu_exc *e)
     return shot;
 }
 
-/* port: mcp_server._display_name */
+/* helper: display name into a unicode buffer for mcp_server._display_name */
 static int display_name_into(ubuf *u, const jv *did, cu_exc *e)
 {
     ub_utf8(u, "display ");
@@ -1211,7 +1185,7 @@ static jv *image_block(jv *data)
     return c;
 }
 
-/* port: mcp_server._t_screenshot and _t_zoom (the save_to_disk branch).
+/* helper: the save_to_disk branch shared by two handlers for mcp_server._t_screenshot and _t_zoom (the save_to_disk branch).
    Pushes the "... saved to {path}." note onto content. */
 static int save_to_disk(const jv *args, const jv *img, const char *what, jv *content, cu_exc *e)
 {
@@ -1283,7 +1257,7 @@ fail:
     return NULL;
 }
 
-/* port: mcp_server._t_zoom (isinstance(v, (int, float)) and v >= 0) */
+/* helper: zoom value check for mcp_server._t_zoom (isinstance(v, (int, float)) and v >= 0) */
 static int zoom_value_ok(const jv *v)
 {
     jv_kind k = jv_kind_of(v);
@@ -1372,7 +1346,7 @@ static int release_if_held(cu_exc *e)
     return 1;
 }
 
-/* port: mcp_server._t_left_click_drag (cx, cy = args[key]; then _to_screen) */
+/* helper: coordinate argument reader for mcp_server._t_left_click_drag (cx, cy = args[key]; then _to_screen) */
 static int coordinate(const jv *args, const char *key, double *sx, double *sy, cu_exc *e)
 {
     jv *c, *cx, *cy;
@@ -1505,7 +1479,7 @@ static int units_eq(const jv *a, const jv *b)
            memcmp(jv_str_units(a), jv_str_units(b), jv_str_len(a) * sizeof(uint16_t)) == 0;
 }
 
-/* port: mcp_server._t_switch_display (the error text's list of monitors) */
+/* helper: monitor list text for mcp_server._t_switch_display (the error text's list of monitors) */
 static int attached_monitors_into(ubuf *u, cu_exc *e)
 {
     jv *disps = cu_list_displays(e), *items, *did;
@@ -1609,7 +1583,7 @@ static int py_sub(const jv *a, const jv *b, double *out, int *is_float, cu_exc *
     return 1;
 }
 
-/* port: mcp_server._t_cursor_position (the json.dumps text; keys in CPython's order) */
+/* helper: cursor_position JSON text for mcp_server._t_cursor_position (the json.dumps text; keys in CPython's order) */
 static jv *point_text(jv *x, jv *y, const char *space, const char *note)
 {
     jv *obj = jv_obj(), *r;
@@ -1674,7 +1648,7 @@ static const char *const BATCHABLE[] = {
     "screenshot", "cursor_position", "left_mouse_down", "left_mouse_up", "wait",
 };
 
-/* port: mcp_server._t_computer_batch (name in _BATCHABLE) */
+/* helper: batchable-name check for mcp_server._t_computer_batch (name in _BATCHABLE) */
 static int batchable(const jv *name, int *yes, cu_exc *e)
 {
     size_t i;
@@ -1688,7 +1662,7 @@ static int batchable(const jv *name, int *yes, cu_exc *e)
     return 1;
 }
 
-/* port: mcp_server._t_computer_batch ("{0}" of a byte-string format, as bytes) */
+/* helper: byte-string format field for mcp_server._t_computer_batch ("{0}" of a byte-string format, as bytes) */
 static int fmt_bytes(sbuf *b, const jv *v, cu_exc *e)
 {
     ubuf u = { NULL, 0, 0 };
@@ -1706,7 +1680,7 @@ static int fmt_bytes(sbuf *b, const jv *v, cu_exc *e)
     return 1;
 }
 
-/* port: mcp_server._t_computer_batch ("action {0} ({1}): " of each line) */
+/* helper: batch line heading for mcp_server._t_computer_batch ("action {0} ({1}): " of each line) */
 static int line_head(sbuf *b, size_t idx, const jv *name, cu_exc *e)
 {
     char buf[48];
@@ -1870,7 +1844,7 @@ static const struct { const char *name; handler_fn fn; } HANDLERS[] = {
     { "computer_batch",            t_computer_batch },
 };
 
-/* port: mcp_server.HANDLERS (HANDLERS.get of a string name; NULL if absent) */
+/* helper: HANDLERS.get for mcp_server.HANDLERS (HANDLERS.get of a string name; NULL if absent) */
 static handler_fn find_handler(const jv *name)
 {
     size_t i;
@@ -1908,7 +1882,7 @@ static jv *call_tool(const jv *name, const jv *args, cu_exc *e)
 
 /* ---- main ----------------------------------------------------------------- */
 
-/* port: mcp_server.main (the reply envelope) */
+/* helper: reply envelope for mcp_server.main (the reply envelope) */
 static jv *reply(const jv *mid, const char *key, jv *value)
 {
     jv *r = jv_obj();
@@ -1918,7 +1892,7 @@ static jv *reply(const jv *mid, const char *key, jv *value)
     return r;
 }
 
-/* port: mcp_server.main (the "tools/call" branch). Returns 1 if an exception
+/* helper: tools/call branch for mcp_server.main (the "tools/call" branch). Returns 1 if an exception
    escapes it. */
 static int tools_call(const jv *msg, const jv *mid, cu_exc *e)
 {
@@ -1984,7 +1958,7 @@ out:
     return rc;
 }
 
-/* port: mcp_server.main (one message of the loop). Returns 1 if an exception
+/* helper: one message of the loop for mcp_server.main (one message of the loop). Returns 1 if an exception
    escapes the loop. */
 static int dispatch(const jv *msg)
 {
@@ -2086,18 +2060,18 @@ int server_handle_line(const char *bytes, size_t n)
     return rc;
 }
 
-/* port: mcp_server.send (sys.stdout) */
+/* helper: output hook for mcp_server.send (sys.stdout) */
 void server_set_output(void (*write_line)(const char *, size_t)) { g_write_line = write_line; }
 
 /* ---- Import-time state ---------------------------------------------------- */
 
-/* port: mcp_server._installed_apps (sorted() of byte strings) */
+/* helper: sorted() comparison for mcp_server._installed_apps (sorted() of byte strings) */
 static int cmp_bytes(const void *a, const void *b)
 {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-/* port: mcp_server._installed_apps (an os.listdir name as the byte string
+/* helper: os.listdir name as bytes for mcp_server._installed_apps (an os.listdir name as the byte string
    Python has: UTF-8, except that U+DC80..U+DCFF are the raw bytes 0x80..0xFF
    that sys_listdir could not decode) */
 static char *name_bytes(const jv *s)
@@ -2236,7 +2210,6 @@ int server_init(void)
 {
     cu_exc e = { { 0 }, NULL };
     const char *idle;
-    cu_backend_init();
     jv_unref(g_last_shot);
     jv_unref(g_preferred_display);
     jv_unref(g_prev_shot_display);

@@ -8,6 +8,17 @@ if ! command -v "$1" >/dev/null 2>&1; then
   echo "SKIP: no C compiler ($cc)" >&2
   exit 77
 fi
+# platform: on macOS, /usr/bin/cc is an xcode-select shim that pops an install dialog
+if [ "$(uname -s)" = Darwin ]; then
+  case "$(command -v "$1")" in
+  /usr/bin/*)
+    if ! xcode-select -p >/dev/null 2>&1; then
+      echo "SKIP: no Command Line Tools ($cc is an xcode-select shim)" >&2
+      exit 77
+    fi
+    ;;
+  esac
+fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/cu-protocol-test.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -19,7 +30,7 @@ fi
 
 cflags="-std=c99 -Wall -Wextra -Werror -O1"
 if ! $cc $cflags -o "$tmp/unit" \
-    "$repo/src/json.c" "$repo/src/py.c" "$repo/tests/protocol/unit.c" -lm; then
+    "$repo/src/json.c" "$repo/src/py.c" "$repo/src/b64.c" "$repo/tests/protocol/unit.c" -lm; then
   echo "FAIL: unit tests do not compile with $cc" >&2
   exit 1
 fi
@@ -32,7 +43,7 @@ echo "PASS: JSON and Python-semantics unit tests ($cc)"
 proto="$repo/tests/protocol"
 src="$repo/src"
 mkdir "$tmp/obj"
-for f in json py server sys_posix sys_files stdin_loop; do
+for f in json py b64 server sys_posix sys_files stdin_loop; do
   if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
     echo "FAIL: src/$f.c does not compile with $cc" >&2
     exit 1

@@ -1,0 +1,2412 @@
+{
+ "char_to_key": [
+  [
+   "\t", 
+   [
+    48, 
+    0
+   ]
+  ], 
+  [
+   "\n", 
+   [
+    36, 
+    0
+   ]
+  ], 
+  [
+   "\r", 
+   [
+    36, 
+    0
+   ]
+  ], 
+  [
+   " ", 
+   [
+    49, 
+    0
+   ]
+  ], 
+  [
+   "!", 
+   [
+    18, 
+    131072
+   ]
+  ], 
+  [
+   "\"", 
+   [
+    39, 
+    131072
+   ]
+  ], 
+  [
+   "#", 
+   [
+    20, 
+    131072
+   ]
+  ], 
+  [
+   "$", 
+   [
+    21, 
+    131072
+   ]
+  ], 
+  [
+   "%", 
+   [
+    23, 
+    131072
+   ]
+  ], 
+  [
+   "&", 
+   [
+    26, 
+    131072
+   ]
+  ], 
+  [
+   "'", 
+   [
+    39, 
+    0
+   ]
+  ], 
+  [
+   "(", 
+   [
+    25, 
+    131072
+   ]
+  ], 
+  [
+   ")", 
+   [
+    29, 
+    131072
+   ]
+  ], 
+  [
+   "*", 
+   [
+    28, 
+    131072
+   ]
+  ], 
+  [
+   "+", 
+   [
+    24, 
+    131072
+   ]
+  ], 
+  [
+   ",", 
+   [
+    43, 
+    0
+   ]
+  ], 
+  [
+   "-", 
+   [
+    27, 
+    0
+   ]
+  ], 
+  [
+   ".", 
+   [
+    47, 
+    0
+   ]
+  ], 
+  [
+   "/", 
+   [
+    44, 
+    0
+   ]
+  ], 
+  [
+   "0", 
+   [
+    29, 
+    0
+   ]
+  ], 
+  [
+   "1", 
+   [
+    18, 
+    0
+   ]
+  ], 
+  [
+   "2", 
+   [
+    19, 
+    0
+   ]
+  ], 
+  [
+   "3", 
+   [
+    20, 
+    0
+   ]
+  ], 
+  [
+   "4", 
+   [
+    21, 
+    0
+   ]
+  ], 
+  [
+   "5", 
+   [
+    23, 
+    0
+   ]
+  ], 
+  [
+   "6", 
+   [
+    22, 
+    0
+   ]
+  ], 
+  [
+   "7", 
+   [
+    26, 
+    0
+   ]
+  ], 
+  [
+   "8", 
+   [
+    28, 
+    0
+   ]
+  ], 
+  [
+   "9", 
+   [
+    25, 
+    0
+   ]
+  ], 
+  [
+   ":", 
+   [
+    41, 
+    131072
+   ]
+  ], 
+  [
+   ";", 
+   [
+    41, 
+    0
+   ]
+  ], 
+  [
+   "<", 
+   [
+    43, 
+    131072
+   ]
+  ], 
+  [
+   "=", 
+   [
+    24, 
+    0
+   ]
+  ], 
+  [
+   ">", 
+   [
+    47, 
+    131072
+   ]
+  ], 
+  [
+   "?", 
+   [
+    44, 
+    131072
+   ]
+  ], 
+  [
+   "@", 
+   [
+    19, 
+    131072
+   ]
+  ], 
+  [
+   "A", 
+   [
+    0, 
+    131072
+   ]
+  ], 
+  [
+   "B", 
+   [
+    11, 
+    131072
+   ]
+  ], 
+  [
+   "C", 
+   [
+    8, 
+    131072
+   ]
+  ], 
+  [
+   "D", 
+   [
+    2, 
+    131072
+   ]
+  ], 
+  [
+   "E", 
+   [
+    14, 
+    131072
+   ]
+  ], 
+  [
+   "F", 
+   [
+    3, 
+    131072
+   ]
+  ], 
+  [
+   "G", 
+   [
+    5, 
+    131072
+   ]
+  ], 
+  [
+   "H", 
+   [
+    4, 
+    131072
+   ]
+  ], 
+  [
+   "I", 
+   [
+    34, 
+    131072
+   ]
+  ], 
+  [
+   "J", 
+   [
+    38, 
+    131072
+   ]
+  ], 
+  [
+   "K", 
+   [
+    40, 
+    131072
+   ]
+  ], 
+  [
+   "L", 
+   [
+    37, 
+    131072
+   ]
+  ], 
+  [
+   "M", 
+   [
+    46, 
+    131072
+   ]
+  ], 
+  [
+   "N", 
+   [
+    45, 
+    131072
+   ]
+  ], 
+  [
+   "O", 
+   [
+    31, 
+    131072
+   ]
+  ], 
+  [
+   "P", 
+   [
+    35, 
+    131072
+   ]
+  ], 
+  [
+   "Q", 
+   [
+    12, 
+    131072
+   ]
+  ], 
+  [
+   "R", 
+   [
+    15, 
+    131072
+   ]
+  ], 
+  [
+   "S", 
+   [
+    1, 
+    131072
+   ]
+  ], 
+  [
+   "T", 
+   [
+    17, 
+    131072
+   ]
+  ], 
+  [
+   "U", 
+   [
+    32, 
+    131072
+   ]
+  ], 
+  [
+   "V", 
+   [
+    9, 
+    131072
+   ]
+  ], 
+  [
+   "W", 
+   [
+    13, 
+    131072
+   ]
+  ], 
+  [
+   "X", 
+   [
+    7, 
+    131072
+   ]
+  ], 
+  [
+   "Y", 
+   [
+    16, 
+    131072
+   ]
+  ], 
+  [
+   "Z", 
+   [
+    6, 
+    131072
+   ]
+  ], 
+  [
+   "[", 
+   [
+    33, 
+    0
+   ]
+  ], 
+  [
+   "\\", 
+   [
+    42, 
+    0
+   ]
+  ], 
+  [
+   "]", 
+   [
+    30, 
+    0
+   ]
+  ], 
+  [
+   "^", 
+   [
+    22, 
+    131072
+   ]
+  ], 
+  [
+   "_", 
+   [
+    27, 
+    131072
+   ]
+  ], 
+  [
+   "`", 
+   [
+    50, 
+    0
+   ]
+  ], 
+  [
+   "a", 
+   [
+    0, 
+    0
+   ]
+  ], 
+  [
+   "b", 
+   [
+    11, 
+    0
+   ]
+  ], 
+  [
+   "c", 
+   [
+    8, 
+    0
+   ]
+  ], 
+  [
+   "d", 
+   [
+    2, 
+    0
+   ]
+  ], 
+  [
+   "e", 
+   [
+    14, 
+    0
+   ]
+  ], 
+  [
+   "f", 
+   [
+    3, 
+    0
+   ]
+  ], 
+  [
+   "g", 
+   [
+    5, 
+    0
+   ]
+  ], 
+  [
+   "h", 
+   [
+    4, 
+    0
+   ]
+  ], 
+  [
+   "i", 
+   [
+    34, 
+    0
+   ]
+  ], 
+  [
+   "j", 
+   [
+    38, 
+    0
+   ]
+  ], 
+  [
+   "k", 
+   [
+    40, 
+    0
+   ]
+  ], 
+  [
+   "l", 
+   [
+    37, 
+    0
+   ]
+  ], 
+  [
+   "m", 
+   [
+    46, 
+    0
+   ]
+  ], 
+  [
+   "n", 
+   [
+    45, 
+    0
+   ]
+  ], 
+  [
+   "o", 
+   [
+    31, 
+    0
+   ]
+  ], 
+  [
+   "p", 
+   [
+    35, 
+    0
+   ]
+  ], 
+  [
+   "q", 
+   [
+    12, 
+    0
+   ]
+  ], 
+  [
+   "r", 
+   [
+    15, 
+    0
+   ]
+  ], 
+  [
+   "s", 
+   [
+    1, 
+    0
+   ]
+  ], 
+  [
+   "t", 
+   [
+    17, 
+    0
+   ]
+  ], 
+  [
+   "u", 
+   [
+    32, 
+    0
+   ]
+  ], 
+  [
+   "v", 
+   [
+    9, 
+    0
+   ]
+  ], 
+  [
+   "w", 
+   [
+    13, 
+    0
+   ]
+  ], 
+  [
+   "x", 
+   [
+    7, 
+    0
+   ]
+  ], 
+  [
+   "y", 
+   [
+    16, 
+    0
+   ]
+  ], 
+  [
+   "z", 
+   [
+    6, 
+    0
+   ]
+  ], 
+  [
+   "{", 
+   [
+    33, 
+    131072
+   ]
+  ], 
+  [
+   "|", 
+   [
+    42, 
+    131072
+   ]
+  ], 
+  [
+   "}", 
+   [
+    30, 
+    131072
+   ]
+  ], 
+  [
+   "~", 
+   [
+    50, 
+    131072
+   ]
+  ]
+ ], 
+ "parse_combo": [
+  [
+   "", 
+   {
+    "raise": [
+     "ValueError", 
+     "empty combo"
+    ]
+   }
+  ], 
+  [
+   " ", 
+   {
+    "raise": [
+     "ValueError", 
+     "empty combo"
+    ]
+   }
+  ], 
+  [
+   "+", 
+   {
+    "raise": [
+     "ValueError", 
+     "empty combo"
+    ]
+   }
+  ], 
+  [
+   "++", 
+   {
+    "raise": [
+     "ValueError", 
+     "empty combo"
+    ]
+   }
+  ], 
+  [
+   " + ", 
+   {
+    "raise": [
+     "ValueError", 
+     "empty combo"
+    ]
+   }
+  ], 
+  [
+   "shift", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "SHIFT", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   " Shift ", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "ctrl+shift", 
+   {
+    "ok": [
+     262144, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd+alt+ctrl+shift+fn", 
+   {
+    "ok": [
+     1966080, 
+     63, 
+     null
+    ]
+   }
+  ], 
+  [
+   "command+option+control", 
+   {
+    "ok": [
+     1572864, 
+     59, 
+     null
+    ]
+   }
+  ], 
+  [
+   "meta", 
+   {
+    "ok": [
+     0, 
+     55, 
+     null
+    ]
+   }
+  ], 
+  [
+   "Cmd + Shift", 
+   {
+    "ok": [
+     1048576, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "shift+", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "+shift", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "shift++alt", 
+   {
+    "ok": [
+     131072, 
+     58, 
+     null
+    ]
+   }
+  ], 
+  [
+   "a", 
+   {
+    "ok": [
+     0, 
+     0, 
+     null
+    ]
+   }
+  ], 
+  [
+   "shift+a", 
+   {
+    "ok": [
+     131072, 
+     0, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd+F5", 
+   {
+    "ok": [
+     1048576, 
+     96, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd+Return", 
+   {
+    "ok": [
+     1048576, 
+     36, 
+     null
+    ]
+   }
+  ], 
+  [
+   "return", 
+   {
+    "ok": [
+     0, 
+     36, 
+     null
+    ]
+   }
+  ], 
+  [
+   "enter", 
+   {
+    "ok": [
+     0, 
+     36, 
+     null
+    ]
+   }
+  ], 
+  [
+   "esc", 
+   {
+    "ok": [
+     0, 
+     53, 
+     null
+    ]
+   }
+  ], 
+  [
+   "space", 
+   {
+    "ok": [
+     0, 
+     49, 
+     null
+    ]
+   }
+  ], 
+  [
+   "Space", 
+   {
+    "ok": [
+     0, 
+     49, 
+     null
+    ]
+   }
+  ], 
+  [
+   "pageup", 
+   {
+    "ok": [
+     0, 
+     116, 
+     null
+    ]
+   }
+  ], 
+  [
+   "f12", 
+   {
+    "ok": [
+     0, 
+     111, 
+     null
+    ]
+   }
+  ], 
+  [
+   "f13", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'f13'"
+    ]
+   }
+  ], 
+  [
+   "\u00e9", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\u00e9"
+    ]
+   }
+  ], 
+  [
+   "cmd+\u00e9", 
+   {
+    "ok": [
+     1048576, 
+     null, 
+     "\u00e9"
+    ]
+   }
+  ], 
+  [
+   "\u00c9", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\u00e9"
+    ]
+   }
+  ], 
+  [
+   "\u20ac", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\u20ac"
+    ]
+   }
+  ], 
+  [
+   "shift+\u20ac", 
+   {
+    "ok": [
+     131072, 
+     null, 
+     "\u20ac"
+    ]
+   }
+  ], 
+  [
+   "\ud83d\ude00", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'\\U0001f600'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\ud83d\ude00", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'\\U0001f600'"
+    ]
+   }
+  ], 
+  [
+   "ab", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'ab'"
+    ]
+   }
+  ], 
+  [
+   "cmd+ab", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'ab'"
+    ]
+   }
+  ], 
+  [
+   "hyper+a", 
+   {
+    "raise": [
+     "ValueError", 
+     "expected modifier in u'hyper+a', got u'hyper'"
+    ]
+   }
+  ], 
+  [
+   "shift+hyper", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'hyper'"
+    ]
+   }
+  ], 
+  [
+   "a+b", 
+   {
+    "raise": [
+     "ValueError", 
+     "expected modifier in u'a+b', got u'a'"
+    ]
+   }
+  ], 
+  [
+   "\tshift\n", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "\u001cshift\u001f", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "\u00a0shift\u3000", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "\u200bshift", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'\\u200bshift'"
+    ]
+   }
+  ], 
+  [
+   "\u180eshift", 
+   {
+    "ok": [
+     0, 
+     56, 
+     null
+    ]
+   }
+  ], 
+  [
+   "\u0085alt", 
+   {
+    "ok": [
+     0, 
+     58, 
+     null
+    ]
+   }
+  ], 
+  [
+   "x+y+z", 
+   {
+    "raise": [
+     "ValueError", 
+     "expected modifier in u'x+y+z', got u'x'"
+    ]
+   }
+  ], 
+  [
+   "cmd+=", 
+   {
+    "ok": [
+     1048576, 
+     24, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd+-", 
+   {
+    "ok": [
+     1048576, 
+     27, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd+\\", 
+   {
+    "ok": [
+     1048576, 
+     42, 
+     null
+    ]
+   }
+  ], 
+  [
+   "'", 
+   {
+    "ok": [
+     0, 
+     39, 
+     null
+    ]
+   }
+  ], 
+  [
+   "\"", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\""
+    ]
+   }
+  ], 
+  [
+   "cmd+'", 
+   {
+    "ok": [
+     1048576, 
+     39, 
+     null
+    ]
+   }
+  ], 
+  [
+   "ctrl+\u00a0", 
+   {
+    "ok": [
+     0, 
+     59, 
+     null
+    ]
+   }
+  ], 
+  [
+   "A", 
+   {
+    "ok": [
+     0, 
+     0, 
+     null
+    ]
+   }
+  ], 
+  [
+   "Z", 
+   {
+    "ok": [
+     0, 
+     6, 
+     null
+    ]
+   }
+  ], 
+  [
+   "~", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "~"
+    ]
+   }
+  ], 
+  [
+   "`", 
+   {
+    "ok": [
+     0, 
+     50, 
+     null
+    ]
+   }
+  ], 
+  [
+   "cmd++", 
+   {
+    "ok": [
+     0, 
+     55, 
+     null
+    ]
+   }
+  ], 
+  [
+   "fn+left", 
+   {
+    "ok": [
+     8388608, 
+     123, 
+     null
+    ]
+   }
+  ], 
+  [
+   "caps", 
+   {
+    "raise": [
+     "ValueError", 
+     "unknown key: u'caps'"
+    ]
+   }
+  ], 
+  [
+   "\u0000", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\u0000"
+    ]
+   }
+  ], 
+  [
+   "cmd+\u0000", 
+   {
+    "ok": [
+     1048576, 
+     null, 
+     "\u0000"
+    ]
+   }
+  ], 
+  [
+   "\ud800", 
+   {
+    "ok": [
+     0, 
+     null, 
+     "\ud800"
+    ]
+   }
+  ], 
+  [
+   "cmd+\udc00", 
+   {
+    "ok": [
+     1048576, 
+     null, 
+     "\udc00"
+    ]
+   }
+  ], 
+  [
+   null, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'NoneType' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   0, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'int' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   1, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'int' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   2.5, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'float' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   true, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'bool' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   false, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'bool' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   [], 
+   {
+    "raise": [
+     "AttributeError", 
+     "'list' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   [
+    "shift"
+   ], 
+   {
+    "raise": [
+     "AttributeError", 
+     "'list' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   {}, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'dict' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   {
+    "a": 1
+   }, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'dict' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   12345678901234567890, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'long' object has no attribute 'split'"
+    ]
+   }
+  ]
+ ], 
+ "parse_modifiers": [
+  [
+   "", 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   " ", 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   "+", 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   "++", 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   " + ", 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   "shift", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "SHIFT", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   " Shift ", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "ctrl+shift", 
+   {
+    "ok": 393216
+   }
+  ], 
+  [
+   "cmd+alt+ctrl+shift+fn", 
+   {
+    "ok": 10354688
+   }
+  ], 
+  [
+   "command+option+control", 
+   {
+    "ok": 1835008
+   }
+  ], 
+  [
+   "meta", 
+   {
+    "ok": 1048576
+   }
+  ], 
+  [
+   "Cmd + Shift", 
+   {
+    "ok": 1179648
+   }
+  ], 
+  [
+   "shift+", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "+shift", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "shift++alt", 
+   {
+    "ok": 655360
+   }
+  ], 
+  [
+   "a", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'a'"
+    ]
+   }
+  ], 
+  [
+   "shift+a", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'a'"
+    ]
+   }
+  ], 
+  [
+   "cmd+F5", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'f5'"
+    ]
+   }
+  ], 
+  [
+   "cmd+Return", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'return'"
+    ]
+   }
+  ], 
+  [
+   "return", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'return'"
+    ]
+   }
+  ], 
+  [
+   "enter", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'enter'"
+    ]
+   }
+  ], 
+  [
+   "esc", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'esc'"
+    ]
+   }
+  ], 
+  [
+   "space", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'space'"
+    ]
+   }
+  ], 
+  [
+   "Space", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'space'"
+    ]
+   }
+  ], 
+  [
+   "pageup", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'pageup'"
+    ]
+   }
+  ], 
+  [
+   "f12", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'f12'"
+    ]
+   }
+  ], 
+  [
+   "f13", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'f13'"
+    ]
+   }
+  ], 
+  [
+   "\u00e9", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\xe9'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\u00e9", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\xe9'"
+    ]
+   }
+  ], 
+  [
+   "\u00c9", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\xe9'"
+    ]
+   }
+  ], 
+  [
+   "\u20ac", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\u20ac'"
+    ]
+   }
+  ], 
+  [
+   "shift+\u20ac", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\u20ac'"
+    ]
+   }
+  ], 
+  [
+   "\ud83d\ude00", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\U0001f600'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\ud83d\ude00", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\U0001f600'"
+    ]
+   }
+  ], 
+  [
+   "ab", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'ab'"
+    ]
+   }
+  ], 
+  [
+   "cmd+ab", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'ab'"
+    ]
+   }
+  ], 
+  [
+   "hyper+a", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'hyper'"
+    ]
+   }
+  ], 
+  [
+   "shift+hyper", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'hyper'"
+    ]
+   }
+  ], 
+  [
+   "a+b", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'a'"
+    ]
+   }
+  ], 
+  [
+   "\tshift\n", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "\u001cshift\u001f", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "\u00a0shift\u3000", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "\u200bshift", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\u200bshift'"
+    ]
+   }
+  ], 
+  [
+   "\u180eshift", 
+   {
+    "ok": 131072
+   }
+  ], 
+  [
+   "\u0085alt", 
+   {
+    "ok": 524288
+   }
+  ], 
+  [
+   "x+y+z", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'x'"
+    ]
+   }
+  ], 
+  [
+   "cmd+=", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'='"
+    ]
+   }
+  ], 
+  [
+   "cmd+-", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'-'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\\", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\\\'"
+    ]
+   }
+  ], 
+  [
+   "'", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u\"'\""
+    ]
+   }
+  ], 
+  [
+   "\"", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\"'"
+    ]
+   }
+  ], 
+  [
+   "cmd+'", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u\"'\""
+    ]
+   }
+  ], 
+  [
+   "ctrl+\u00a0", 
+   {
+    "ok": 262144
+   }
+  ], 
+  [
+   "A", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'a'"
+    ]
+   }
+  ], 
+  [
+   "Z", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'z'"
+    ]
+   }
+  ], 
+  [
+   "~", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'~'"
+    ]
+   }
+  ], 
+  [
+   "`", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'`'"
+    ]
+   }
+  ], 
+  [
+   "cmd++", 
+   {
+    "ok": 1048576
+   }
+  ], 
+  [
+   "fn+left", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'left'"
+    ]
+   }
+  ], 
+  [
+   "caps", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'caps'"
+    ]
+   }
+  ], 
+  [
+   "\u0000", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\x00'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\u0000", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\x00'"
+    ]
+   }
+  ], 
+  [
+   "\ud800", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\ud800'"
+    ]
+   }
+  ], 
+  [
+   "cmd+\udc00", 
+   {
+    "raise": [
+     "ValueError", 
+     "not a modifier key: u'\\udc00'"
+    ]
+   }
+  ], 
+  [
+   null, 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   0, 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   1, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'int' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   2.5, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'float' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   true, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'bool' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   false, 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   [], 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   [
+    "shift"
+   ], 
+   {
+    "raise": [
+     "AttributeError", 
+     "'list' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   {}, 
+   {
+    "ok": 0
+   }
+  ], 
+  [
+   {
+    "a": 1
+   }, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'dict' object has no attribute 'split'"
+    ]
+   }
+  ], 
+  [
+   12345678901234567890, 
+   {
+    "raise": [
+     "AttributeError", 
+     "'long' object has no attribute 'split'"
+    ]
+   }
+  ]
+ ], 
+ "repeat": [
+  [
+   -5, 
+   {
+    "ok": 1
+   }
+  ], 
+  [
+   0, 
+   {
+    "ok": 1
+   }
+  ], 
+  [
+   1, 
+   {
+    "ok": 1
+   }
+  ], 
+  [
+   3, 
+   {
+    "ok": 3
+   }
+  ], 
+  [
+   1152921504606846976, 
+   {
+    "raise": [
+     "MemoryError", 
+     ""
+    ]
+   }
+  ], 
+  [
+   2305843009213693952, 
+   {
+    "raise": [
+     "MemoryError", 
+     ""
+    ]
+   }
+  ], 
+  [
+   9223372036854775807, 
+   {
+    "raise": [
+     "MemoryError", 
+     ""
+    ]
+   }
+  ], 
+  [
+   9223372036854775808, 
+   {
+    "raise": [
+     "OverflowError", 
+     "range() result has too many items"
+    ]
+   }
+  ], 
+  [
+   18446744073709551616, 
+   {
+    "raise": [
+     "OverflowError", 
+     "range() result has too many items"
+    ]
+   }
+  ], 
+  [
+   1000000000000000000000000000000, 
+   {
+    "raise": [
+     "OverflowError", 
+     "range() result has too many items"
+    ]
+   }
+  ]
+ ], 
+ "scroll_amount": [
+  [
+   [
+    "up", 
+    2147483647
+   ], 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   [
+    "up", 
+    2147483648
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "up", 
+    -2147483648
+   ], 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   [
+    "up", 
+    -2147483649
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "down", 
+    2147483648
+   ], 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   [
+    "down", 
+    -2147483648
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "down", 
+    -2147483647
+   ], 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   [
+    "left", 
+    2147483648
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "right", 
+    -2147483648
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "right", 
+    2147483647
+   ], 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   [
+    "up", 
+    9223372036854775807
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "down", 
+    9223372036854775807
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "up", 
+    -9223372036854775808
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'int' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "down", 
+    -9223372036854775808
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'long' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "up", 
+    9223372036854775808
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'long' of wrong magnitude"
+    ]
+   }
+  ], 
+  [
+   [
+    "down", 
+    18446744073709551616
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "depythonifying 'int', got 'long' of wrong magnitude"
+    ]
+   }
+  ]
+ ], 
+ "scroll_directional": [
+  [
+   "up", 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   "down", 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   "left", 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   "right", 
+   {
+    "ok": null
+   }
+  ], 
+  [
+   "Up", 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got u'Up'"
+    ]
+   }
+  ], 
+  [
+   "", 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got u''"
+    ]
+   }
+  ], 
+  [
+   "sideways", 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got u'sideways'"
+    ]
+   }
+  ], 
+  [
+   "\u00e9", 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got u'\\xe9'"
+    ]
+   }
+  ], 
+  [
+   null, 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got None"
+    ]
+   }
+  ], 
+  [
+   3, 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got 3"
+    ]
+   }
+  ], 
+  [
+   [], 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got []"
+    ]
+   }
+  ], 
+  [
+   [
+    "up"
+   ], 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got [u'up']"
+    ]
+   }
+  ], 
+  [
+   {}, 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got {}"
+    ]
+   }
+  ], 
+  [
+   true, 
+   {
+    "raise": [
+     "ValueError", 
+     "scroll direction must be up/down/left/right, got True"
+    ]
+   }
+  ]
+ ]
+}

@@ -8,7 +8,8 @@
    and exits 1. */
 
 /* Module-level state: _APPS_AVAILABLE, TOOLS, _IDLE_UNHIDE, _last_activity.
-   Calls cu_backend_init() first, as the import of cu_actions does. Returns 1
+   The caller runs cu_backend_init() first: cu_actions is imported before the
+   log opens. Returns 1
    when importing mcp_server would raise (CU_MAVERICKS_UNHIDE_IDLE is not a
    float). */
 int server_init(void);

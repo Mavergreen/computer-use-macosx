@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../src/b64.h"
 #include "../../src/json.h"
 #include "../../src/py.h"
 
@@ -455,6 +456,7 @@ static void test_float_conv(void)
         { "\"\\uff11\"", 1.0, NULL, NULL }, { "\"\\u001c1\"", 1.0, NULL, NULL },
         { "\"1\\u001f\"", 1.0, NULL, NULL }, { "\"\\u000b1\\u000c\"", 1.0, NULL, NULL },
         { "\"\\u19da\"", 1.0, NULL, NULL },
+        { "\"\"", 0, "ValueError", "could not convert string to float: " },
         { "\"\\u2028\"", 0, "ValueError", "could not convert string to float: " },
         { "\"\\u00e9\"", 0, "ValueError", "could not convert string to float: \xe9" },
         { "\"\\u0000\"", 0, "UnicodeEncodeError", "'decimal' codec can't encode character u'\\x00' in position 0: invalid decimal Unicode string" },
@@ -633,6 +635,47 @@ static void test_raise(void)
     CHECK_EXC(&e, "B", "2");
 }
 
+/* Recorded from /usr/bin/python2.7: base64.b64encode and base64.b64decode. */
+static int b64_decode_is(const char *in, const char *want)
+{
+    size_t n = 0;
+    unsigned char *got = b64_decode(in, strlen(in), &n);
+    int ok = want ? got && n == strlen(want) && memcmp(got, want, n) == 0 : got == NULL;
+    if (!ok) fprintf(stderr, "unit.c: b64_decode(\"%s\") is wrong\n", in);
+    free(got);
+    return ok;
+}
+
+static void test_b64(void)
+{
+    static const unsigned char bin[] = { 0xff, 0xd8, 0x00, 0x10, 0xfb, 0xef };
+    CHECK_STR(b64_encode((const unsigned char *)"", 0), "");
+    CHECK_STR(b64_encode((const unsigned char *)"f", 1), "Zg==");
+    CHECK_STR(b64_encode((const unsigned char *)"fo", 2), "Zm8=");
+    CHECK_STR(b64_encode((const unsigned char *)"foo", 3), "Zm9v");
+    CHECK_STR(b64_encode((const unsigned char *)"foobar", 6), "Zm9vYmFy");
+    CHECK_STR(b64_encode(bin, 6), "/9gAEPvv");
+    CHECK_STR(b64_encode(bin, 5), "/9gAEPs=");
+    CHECK(b64_decode_is("", ""));
+    CHECK(b64_decode_is("Zg==", "f"));
+    CHECK(b64_decode_is("Zg", NULL));
+    CHECK(b64_decode_is("Zm8=", "fo"));
+    CHECK(b64_decode_is("Zm9v", "foo"));
+    CHECK(b64_decode_is("Zm9vYg==", "foob"));
+    CHECK(b64_decode_is("Zm9v\nYmFy", "foobar"));
+    CHECK(b64_decode_is("Z!m9v", "foo"));
+    CHECK(b64_decode_is("Zg=", NULL));
+    CHECK(b64_decode_is("Zg=x=", "f\x0c"));
+    CHECK(b64_decode_is("Zm=9v", "foo"));
+    CHECK(b64_decode_is("Z===", NULL));
+    CHECK(b64_decode_is("Zm9vY", NULL));
+    CHECK(b64_decode_is("Zm9vYmE=extra", "fooba"));
+    CHECK(b64_decode_is("Zg==Zg==", "f"));
+    CHECK(b64_decode_is("=Zg==", "f"));
+    CHECK(b64_decode_is("Zh==", "f"));
+    CHECK(b64_decode_is("\xffZg==", "f"));
+}
+
 int main(void)
 {
     test_parse();
@@ -646,6 +689,7 @@ int main(void)
     test_int_conv();
     test_ascii();
     test_raise();
+    test_b64();
     if (failures) {
         fprintf(stderr, "unit: %d of %d checks failed\n", failures, checks);
         return 1;

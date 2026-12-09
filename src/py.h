@@ -12,6 +12,7 @@ void cu_exc_clear(cu_exc *);
 const char *py_type_name(const jv *);       /* NoneType bool int long float unicode list dict */
 int py_truthy(const jv *);
 char *py_repr_unicode(const jv *str);       /* u'...' exactly as Python 2.7 */
+char *py_repr(const jv *);                  /* repr(); a dict in insertion order */
 char *py_repr_bytes(const char *s, size_t n); /* '...' as repr() of a Python 2 str */
 char *py_float_repr(double);
 char *py_format_g(double);                  /* "{0:g}".format(x) */
