@@ -30,30 +30,145 @@ fi
 echo "PASS: JSON and Python-semantics unit tests ($cc)"
 
 proto="$repo/tests/protocol"
+src="$repo/src"
+mkdir "$tmp/obj"
+for f in json py server sys_posix sys_files stdin_loop; do
+  if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
+    echo "FAIL: src/$f.c does not compile with $cc" >&2
+    exit 1
+  fi
+done
+echo "PASS: every engine source compiles as shipped ($cc)"
+if ! $cc $cflags -o "$tmp/sys_files_unit" \
+    "$src/json.c" "$src/sys_files.c" "$proto/sys_files_unit.c" -lm; then
+  echo "FAIL: sys_files unit checks do not compile with $cc" >&2
+  exit 1
+fi
+if ! "$tmp/sys_files_unit"; then
+  echo "FAIL: sys_files unit checks" >&2
+  exit 1
+fi
 if ! $cc $cflags -o "$tmp/runner" \
-    "$repo/src/json.c" "$repo/src/py.c" "$repo/src/server.c" \
-    "$proto/fake_backend.c" "$proto/runner.c" -lm; then
+    "$src/json.c" "$src/py.c" "$src/server.c" \
+    "$proto/fake_backend.c" "$proto/fake_clock.c" "$proto/runner.c" -lm; then
   echo "FAIL: protocol runner does not compile with $cc" >&2
   exit 1
 fi
+if ! $cc $cflags -DCU_RUNNER_LIVE -o "$tmp/runner-live" \
+    "$src/json.c" "$src/py.c" "$src/server.c" "$src/sys_posix.c" "$src/stdin_loop.c" \
+    "$proto/fake_backend.c" "$proto/runner.c" -lm; then
+  echo "FAIL: live protocol runner does not compile with $cc" >&2
+  exit 1
+fi
 pass=0
-skip=0
 fail=0
 for s in "$proto"/scenarios/*.json; do
   [ -f "$s" ] || continue
-  rc=0
-  "$tmp/runner" "$s" "$proto/expected/$(basename "$s")" || rc=$?
-  case "$rc" in
-    0) pass=$((pass + 1)) ;;
-    77) skip=$((skip + 1)) ;;
-    *) fail=$((fail + 1)) ;;
-  esac
+  if "$tmp/runner" "$s" "$proto/expected/$(basename "$s")"; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+  fi
 done
-rc=0
-"$tmp/runner" --tools-list "$proto/scenarios/handshake.json" "$proto/expected/handshake.json" || rc=$?
-[ "$rc" -eq 0 ] || fail=$((fail + 1))
+"$tmp/runner" --tools-list "$proto/scenarios/handshake.json" "$proto/expected/handshake.json" ||
+  fail=$((fail + 1))
 if [ "$fail" -ne 0 ] || [ "$pass" -eq 0 ]; then
-  echo "FAIL: $fail protocol scenario check(s) failed, $pass passed, $skip skipped ($cc)" >&2
+  echo "FAIL: $fail protocol scenario check(s) failed, $pass passed ($cc)" >&2
   exit 1
 fi
-echo "PASS: $pass protocol scenarios match the recordings, $skip SKIP (task 4) ($cc)"
+echo "PASS: $pass protocol scenarios match the recordings ($cc)"
+
+# spec: 2026-12-08-native-engine Task 4 Step 1 (live mode)
+#       the real stdin loop, clock and signals on a pipe, over the fake backend
+unset CU_MAVERICKS_UNHIDE_IDLE
+mkdir "$tmp/home"
+live() {
+  HOME="$tmp/home" CU_MAVERICKS_LOG="$tmp/cu.log" "$tmp/runner-live" --live "$@"
+}
+live_fail() {
+  echo "FAIL: live $1 ($cc)" >&2
+  sed 's/^/  stderr: /' "$tmp/err" | cut -c1-300 >&2
+  exit 1
+}
+wait_lines() {
+  tries=0
+  while [ $(wc -l < "$1") -lt "$2" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 100 ] || return 1
+    sleep 0.05
+  done
+}
+start_live() {
+  rm -f "$tmp/in"
+  mkfifo "$tmp/in"
+  HOME="$tmp/home" CU_MAVERICKS_LOG="$tmp/cu.log" "$tmp/runner-live" --live "$1" \
+    < "$tmp/in" > "$tmp/out" 2> "$tmp/err" &
+  pid=$!
+  exec 3> "$tmp/in"
+  "$tmp/runner" --input-lines "$1" >&3
+}
+
+live_count=0
+for s in "$proto"/scenarios/*.json; do
+  [ -f "$s" ] || continue
+  if grep -q '{"idle"' "$s"; then
+    continue
+  fi
+  e="$proto/expected/$(basename "$s")"
+  rc=0
+  "$tmp/runner" --input-lines "$s" | live "$s" > "$tmp/out" 2> "$tmp/err" || rc=$?
+  "$tmp/runner" --check-stdout "$e" "$tmp/out" "$rc" > /dev/null || live_fail "$(basename "$s"): replies or exit differ"
+  "$tmp/runner" --check-calls "$e" "$tmp/err" > /dev/null || live_fail "$(basename "$s"): backend calls differ"
+  live_count=$((live_count + 1))
+done
+
+s="$proto/scenarios/framing.json"
+e="$proto/expected/framing.json"
+"$tmp/runner" --input-lines "$s" > "$tmp/lines"
+n=$(($(wc -l < "$tmp/lines")))
+# spec: 2026-12-08-native-engine Task 4 Step 1(a)
+#       two messages in one write; a CRLF message split across two writes 50 ms
+#       apart; whitespace-only, bare-CR and 200 KB lines; a final line with no newline
+{
+  sed -n '1,2p' "$tmp/lines"
+  sed -n '3p' "$tmp/lines" | cut -c1-40 | tr -d '\n'
+  sleep 0.05
+  sed -n '3p' "$tmp/lines" | cut -c41-
+  sed -n "4,$((n - 1))p" "$tmp/lines"
+  sed -n "${n}p" "$tmp/lines" | tr -d '\n'
+} | live "$s" > "$tmp/out" 2> "$tmp/err" || live_fail "framing: exit status $?"
+"$tmp/runner" --check-stdout "$e" "$tmp/out" || live_fail "framing: replies differ"
+"$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "framing: backend calls differ"
+
+s="$proto/scenarios/eof-unhide.json"
+e="$proto/expected/eof-unhide.json"
+for sig in TERM HUP INT; do
+  start_live "$s"
+  wait_lines "$tmp/out" 2 || live_fail "SIG$sig: no screenshot reply"
+  kill -"$sig" "$pid"
+  rc=0
+  wait "$pid" || rc=$?
+  exec 3>&-
+  [ "$rc" -eq 0 ] || live_fail "SIG$sig: exit status $rc"
+  tail -n 1 "$tmp/err" | grep -q '^\["unhide_host",' || live_fail "SIG$sig: the last call is not unhide_host"
+  "$tmp/runner" --check-stdout "$e" "$tmp/out" || live_fail "SIG$sig: replies differ"
+done
+
+# spec: 2026-12-08-native-engine Task 4 Step 1(c)
+#       with a 1 s idle threshold the host is unhidden while stdin stays open, and
+#       not again at EOF
+CU_MAVERICKS_UNHIDE_IDLE=1
+export CU_MAVERICKS_UNHIDE_IDLE
+start_live "$s"
+wait_lines "$tmp/out" 2 || live_fail "idle: no screenshot reply"
+sleep 3
+kill -0 "$pid" 2>/dev/null || live_fail "idle: the engine exited before EOF"
+[ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: no unhide_host before EOF"
+exec 3>&-
+rc=0
+wait "$pid" || rc=$?
+unset CU_MAVERICKS_UNHIDE_IDLE
+[ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
+[ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_host called again at EOF"
+"$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
+echo "PASS: live stdin loop: $live_count scenarios without idle markers, framing, SIGTERM, SIGHUP, SIGINT and idle unhide ($cc)"

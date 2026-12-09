@@ -11,7 +11,8 @@ Scenario format (tests/protocol/scenarios/*.json):
   env          environment variables set before mcp_server is imported.
                Every other CU_MAVERICKS_* variable is removed.
   listdir      path -> entries. null, or a path that is absent, raises
-               OSError. os.path.expanduser returns its argument unchanged, so
+               OSError. Entries are encoded as input lines are, so
+               U+DC80..U+DCFF stand for raw bytes that are not UTF-8. os.path.expanduser returns its argument unchanged, so
                the home directory is spelled "~" ("~/Applications").
   canned       cu function -> queue of results, or {"raise": [Type, msg]}.
   input        each entry is one stdin line (no newline), or {"idle": N}.
@@ -142,8 +143,9 @@ def main(argv):
         entries = listdir.get(path.decode("utf-8") if isinstance(path, bytes) else path)
         if entries is None:
             raise OSError(errno.ENOENT, "No such file or directory", path)
-        # A byte-string path lists byte-string names, as the real one does.
-        return [e.encode("utf-8") for e in entries]
+        # A byte-string path lists byte-string names, as the real one does,
+        # with U+DC80..U+DCFF as raw bytes, as in input lines.
+        return [_line_bytes(e) for e in entries]
 
     def fake_makedirs(path, mode=0o777):
         # mcp_server makes ~/.cache/claude-mavericks at import; with "~"

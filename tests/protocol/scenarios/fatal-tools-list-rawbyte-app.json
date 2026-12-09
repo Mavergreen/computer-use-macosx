@@ -1,0 +1,15 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {
+ "/Applications": ["Caf\udce9.app", "Safari.app"]
+},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":{}}"
+],
+"exemptions": ["listdir: U+DCE9 is the raw byte 0xE9, a Latin-1 name that is not UTF-8.", "Log file: the free-form \"fatal\" line and traceback are not recorded."]
+}

@@ -1,4 +1,8 @@
 /* runner [--tools-list] SCENARIO EXPECTED
+   runner --input-lines SCENARIO
+   runner --check-stdout EXPECTED FILE [STATUS]
+   runner --check-calls EXPECTED FILE
+   runner-live --live SCENARIO
 
    Replays a Task 1 scenario through the C server and the fake backend, as
    record.py replays it through mcp_server.py, and compares the result with
@@ -7,13 +11,33 @@
        strings unit for unit;
      - calls by name, parameter names and numeric value, kind ignored;
      - the exit code exactly.
-   Exit status: 0 match, 1 mismatch, 2 usage or I/O error, 77 skipped.
+   Exit status: 0 match, 1 mismatch, 2 usage or I/O error.
 
    --tools-list compares only the tools/list replies.
 
+   --input-lines writes the scenario's input lines as stdin bytes, each
+   followed by a newline; {"idle": N} entries are left out.
+
+   --check-stdout compares the lines of FILE (stdout captured from a live
+   run) with the recorded stdout, by the same rules, and STATUS, if given,
+   with the recorded exit code. --check-calls compares
+   a live run's call log (its stderr) with the recorded calls, leaving out
+   the recording's virtual sleeps and idle markers.
+
+   --live is built into runner-live (CU_RUNNER_LIVE), which links
+   src/sys_posix.c and src/stdin_loop.c, but not src/sys_files.c, whose
+   sys_home and sys_listdir the fake backend replaces: real time, real
+   signals, and the
+   real stdin loop on fd 0, writing replies to fd 1. The fake backend still
+   answers from the scenario's canned results and listdir, and every backend
+   call is written to stderr as one JSON line when it happens. Inherited
+   CU_MAVERICKS_* variables are kept, under the scenario's env;
+   CU_MAVERICKS_LOG defaults to /dev/null, and the log directory is made
+   under $HOME.
+
    defaults.json is $CU_FAKE_DEFAULTS, or SCENARIO's ../defaults.json. */
 
-#define _POSIX_C_SOURCE 200112L
+#define _POSIX_C_SOURCE 200809L
 
 #include <math.h>
 #include <stdio.h>
@@ -24,21 +48,12 @@
 #include "../../src/py.h"
 #include "../../src/server.h"
 #include "fake_backend.h"
+#ifdef CU_RUNNER_LIVE
+#include "../../src/stdin_loop.h"
+#include "../../src/sys_posix.h"
+#endif
 
 extern char **environ;
-
-/* Task 4 ports these tools. A scenario listed in TASK4_PENDING runs only up
-   to its first call of one, and that prefix must match the recording; the
-   scenario then reports SKIP (task 4). Task 4 deletes both lists. */
-static const char *const TASK4_TOOLS[] = {
-    "screenshot", "zoom", "left_click", "right_click", "middle_click", "double_click",
-    "triple_click", "scroll", "left_click_drag", "mouse_move", "switch_display",
-    "cursor_position", "computer_batch",
-};
-static const char *const TASK4_PENDING[] = {
-    "batch", "displays", "eof-unhide", "fatal-params-null", "handshake", "host-guard",
-    "idle", "idle-env", "malformed", "tools-basic", "unicode",
-};
 
 typedef struct { char *s; size_t n; } line;
 static line *g_out;
@@ -124,29 +139,6 @@ static char *line_bytes(const jv *s, size_t *n)
     }
     *n = k;
     return out;
-}
-
-static int in_list(const jv *str, const char *const *list, size_t n)
-{
-    size_t i;
-    for (i = 0; i < n; i++)
-        if (jv_str_eq(str, list[i])) return 1;
-    return 0;
-}
-
-/* Is this input line a tools/call of a tool Task 4 ports? */
-static int is_task4_call(const char *bytes, size_t n)
-{
-    jv *msg = json_parse(bytes, n);
-    const jv *params, *name;
-    int hit = 0;
-    if (!msg) return 0;
-    params = jv_obj_get(msg, "params");
-    name = params ? jv_obj_get(params, "name") : NULL;
-    if (jv_str_eq(jv_obj_get(msg, "method"), "tools/call") && name)
-        hit = in_list(name, TASK4_TOOLS, sizeof TASK4_TOOLS / sizeof TASK4_TOOLS[0]);
-    jv_unref(msg);
-    return hit;
 }
 
 static const jv *obj_get_units(const jv *o, const jv *key)
@@ -248,35 +240,38 @@ static void show_call(const char *tag, size_t i, const jv *got, const jv *want)
     free(w);
 }
 
-/* Compare the run with the recording. In prefix mode the run may stop
-   early: each line and call it has must match, and exit is not compared. */
-static int compare(const jv *want, int status, int prefix)
+/* Compare the collected stdout with the recording's. */
+static int compare_stdout(const jv *want)
 {
-    const jv *ws = jv_obj_get(want, "stdout"), *wc = jv_obj_get(want, "calls");
-    const jv *calls = fake_calls();
-    size_t i, nws = jv_arr_len(ws), nwc = jv_arr_len(wc), ngc = jv_arr_len(calls);
-    int ok = 1;
+    const jv *ws = jv_obj_get(want, "stdout");
+    size_t i, nws = jv_arr_len(ws);
     for (i = 0; i < g_nout || i < nws; i++) {
         if (i >= g_nout) {
-            if (prefix) break;
             show_stdout("missing", i, NULL, jv_arr_get(ws, i));
-            ok = 0;
-            break;
+            return 0;
         }
         if (i >= nws) {
             show_stdout("extra", i, &g_out[i], NULL);
-            ok = 0;
-            break;
+            return 0;
         }
         if (!stdout_line_eq(&g_out[i], jv_arr_get(ws, i))) {
             show_stdout("differs:", i, &g_out[i], jv_arr_get(ws, i));
-            ok = 0;
-            break;
+            return 0;
         }
     }
+    return 1;
+}
+
+#ifndef CU_RUNNER_LIVE
+/* Compare the run with the recording: stdout, calls and exit. */
+static int compare(const jv *want, int status)
+{
+    const jv *wc = jv_obj_get(want, "calls");
+    const jv *calls = fake_calls();
+    size_t i, nwc = jv_arr_len(wc), ngc = jv_arr_len(calls);
+    int ok = compare_stdout(want);
     for (i = 0; i < ngc || i < nwc; i++) {
         if (i >= ngc) {
-            if (prefix) break;
             show_call("missing", i, NULL, jv_arr_get(wc, i));
             ok = 0;
             break;
@@ -292,7 +287,7 @@ static int compare(const jv *want, int status, int prefix)
             break;
         }
     }
-    if (!prefix && status != jv_int_val(jv_obj_get(want, "exit"))) {
+    if (status != jv_int_val(jv_obj_get(want, "exit"))) {
         fprintf(stderr, "  exit: want %lld, got %d\n", jv_int_val(jv_obj_get(want, "exit")), status);
         ok = 0;
     }
@@ -344,12 +339,14 @@ static int compare_tools_list(const jv *want)
     return 1;
 }
 
-static void set_env(const jv *env)
+#endif
+
+static void set_env(const jv *env, int strip)
 {
     char **names = NULL;
     size_t n = 0, i, len;
     /* record.py removes every inherited CU_MAVERICKS_* variable. */
-    for (i = 0; environ[i]; i++) {
+    for (i = 0; strip && environ[i]; i++) {
         if (strncmp(environ[i], "CU_MAVERICKS_", 13) != 0) continue;
         len = strcspn(environ[i], "=");
         names = realloc(names, (n + 1) * sizeof *names);
@@ -384,12 +381,150 @@ static const char *base_name(const char *path, char *buf, size_t n)
     return buf;
 }
 
-int main(int argc, char **argv)
+static jv *load_defaults(const char *scenario_path)
 {
-    int tools_only = 0, pending = 0, fatal = 0, cut = 0, status, ok;
-    const char *scenario_path, *expected_path, *defaults_env;
-    char name[256], *defaults_path;
-    jv *scenario, *want, *defaults, *input, *namev;
+    const char *defaults_env = getenv("CU_FAKE_DEFAULTS"), *slash;
+    char *path;
+    size_t dir;
+    jv *v;
+    if (defaults_env) return load_json(defaults_env);
+    slash = strrchr(scenario_path, '/');
+    dir = slash ? (size_t)(slash - scenario_path) + 1 : 0;
+    path = malloc(dir + sizeof "../defaults.json");
+    if (!path) abort();
+    memcpy(path, scenario_path, dir);
+    strcpy(path + dir, "../defaults.json");
+    v = load_json(path);
+    free(path);
+    return v;
+}
+
+/* --input-lines: the scenario's lines, as the bytes a client would send. */
+static int input_lines(const char *scenario_path)
+{
+    jv *scenario = load_json(scenario_path);
+    const jv *input = jv_obj_get(scenario, "input");
+    size_t i, n;
+    for (i = 0; input && i < jv_arr_len(input); i++) {
+        const jv *item = jv_arr_get(input, i);
+        char *bytes;
+        if (jv_kind_of(item) != JV_STR) continue;
+        bytes = line_bytes(item, &n);
+        fwrite(bytes, 1, n, stdout);
+        fputc('\n', stdout);
+        free(bytes);
+    }
+    jv_unref(scenario);
+    return fflush(stdout) == 0 ? 0 : 2;
+}
+
+/* --check-stdout: FILE's lines against the recorded stdout, and the exit
+   status too when one is given. */
+static int check_stdout(const char *expected_path, const char *file, const char *status)
+{
+    jv *want = load_json(expected_path);
+    size_t n, start = 0, i;
+    char *text = read_file(file, &n), name[256];
+    int ok;
+    if (!text) {
+        fprintf(stderr, "runner: cannot read %s\n", file);
+        return 2;
+    }
+    for (i = 0; i < n; i++) {
+        if (text[i] == '\n') {
+            collect(text + start, i - start);
+            start = i + 1;
+        }
+    }
+    if (start < n) collect(text + start, n - start);
+    free(text);
+    ok = compare_stdout(want);
+    if (status && atoi(status) != jv_int_val(jv_obj_get(want, "exit"))) {
+        fprintf(stderr, "  exit: want %lld, got %s\n", jv_int_val(jv_obj_get(want, "exit")), status);
+        ok = 0;
+    }
+    jv_unref(want);
+    printf("%s %s (live stdout, %lu lines)\n", ok ? "PASS" : "FAIL",
+           base_name(expected_path, name, sizeof name), (unsigned long)g_nout);
+    return ok ? 0 : 1;
+}
+
+/* --check-calls: FILE's call log (runner-live's stderr, one JSON call per
+   line) against the recorded calls, leaving out the recording's virtual
+   sleeps and idle markers, which a live run does not log. */
+static int check_calls(const char *expected_path, const char *file)
+{
+    jv *want = load_json(expected_path), *got = jv_arr(), *v;
+    const jv *wc = jv_obj_get(want, "calls");
+    size_t n, start = 0, i, k = 0;
+    char *text = read_file(file, &n), name[256];
+    int ok = 1;
+    if (!text) {
+        fprintf(stderr, "runner: cannot read %s\n", file);
+        return 2;
+    }
+    for (i = 0; i <= n; i++) {
+        if (i == n || text[i] == '\n') {
+            v = i > start ? json_parse(text + start, i - start) : NULL;
+            if (v && jv_kind_of(v) == JV_ARR) jv_arr_push(got, v);
+            else jv_unref(v);
+            start = i + 1;
+        }
+    }
+    free(text);
+    for (i = 0; ok && i < jv_arr_len(wc); i++) {
+        const jv *c = jv_arr_get(wc, i), *cname = jv_arr_get(c, 0);
+        if (jv_str_eq(cname, "sleep") || jv_str_eq(cname, "idle")) continue;
+        if (k >= jv_arr_len(got)) {
+            show_call("missing", k, NULL, c);
+            ok = 0;
+        } else if (!deep_eq(jv_arr_get(got, k), c, 1)) {
+            show_call("differs:", k, jv_arr_get(got, k), c);
+            ok = 0;
+        }
+        k++;
+    }
+    if (ok && k < jv_arr_len(got)) {
+        show_call("extra", k, jv_arr_get(got, k), NULL);
+        ok = 0;
+    }
+    printf("%s %s (live calls, %lu)\n", ok ? "PASS" : "FAIL",
+           base_name(expected_path, name, sizeof name), (unsigned long)jv_arr_len(got));
+    jv_unref(got);
+    jv_unref(want);
+    return ok ? 0 : 1;
+}
+
+#ifdef CU_RUNNER_LIVE
+/* --live: the real stdin loop on fd 0, over the scenario's fake backend. */
+static int live(const char *scenario_path)
+{
+    jv *scenario = load_json(scenario_path), *defaults = load_defaults(scenario_path);
+    fake_configure(scenario, defaults);
+    fake_stream_calls(stderr);
+    set_env(jv_obj_get(scenario, "env"), 0);
+    if (!getenv("CU_MAVERICKS_LOG")) setenv("CU_MAVERICKS_LOG", "/dev/null", 1);
+    sys_install_signals();
+    /* The fake's sys_home() is "~"; the log directory goes under $HOME. */
+    if (!getenv("HOME")) {
+        fprintf(stderr, "runner-live: HOME is not set\n");
+        return 2;
+    }
+    if (sys_open_log(getenv("HOME"))) return 1;
+    server_set_output(sys_write_stdout);
+    if (server_init()) return 1;
+    return stdin_loop_run(0);
+}
+#endif
+
+#ifndef CU_RUNNER_LIVE
+/* Replay: the scenario through server_handle_line on the virtual clock. */
+static int replay(int argc, char **argv)
+{
+    int tools_only = 0, fatal = 0, status, ok;
+    const char *scenario_path, *expected_path;
+    char name[256];
+    jv *scenario, *want, *defaults, *input;
     size_t i;
 
     if (argc > 1 && strcmp(argv[1], "--tools-list") == 0) {
@@ -398,42 +533,27 @@ int main(int argc, char **argv)
         argv++;
     }
     if (argc != 3) {
-        fprintf(stderr, "usage: runner [--tools-list] SCENARIO EXPECTED\n");
+        fprintf(stderr, "usage: runner [--tools-list] SCENARIO EXPECTED\n"
+                        "       runner --input-lines SCENARIO\n"
+                        "       runner --check-stdout EXPECTED FILE [STATUS]\n"
+                        "       runner --check-calls EXPECTED FILE\n");
         return 2;
     }
     scenario_path = argv[1];
     expected_path = argv[2];
     base_name(scenario_path, name, sizeof name);
-    namev = jv_str_utf8(name);
-    pending = namev && in_list(namev, TASK4_PENDING, sizeof TASK4_PENDING / sizeof TASK4_PENDING[0]);
-    jv_unref(namev);
-
-    defaults_env = getenv("CU_FAKE_DEFAULTS");
-    if (defaults_env) {
-        defaults_path = malloc(strlen(defaults_env) + 1);
-        if (!defaults_path) abort();
-        strcpy(defaults_path, defaults_env);
-    } else {
-        const char *slash = strrchr(scenario_path, '/');
-        size_t dir = slash ? (size_t)(slash - scenario_path) + 1 : 0;
-        defaults_path = malloc(dir + sizeof "../defaults.json");
-        if (!defaults_path) abort();
-        memcpy(defaults_path, scenario_path, dir);
-        strcpy(defaults_path + dir, "../defaults.json");
-    }
     scenario = load_json(scenario_path);
     want = load_json(expected_path);
-    defaults = load_json(defaults_path);
-    free(defaults_path);
+    defaults = load_defaults(scenario_path);
 
     fake_configure(scenario, defaults);
-    set_env(jv_obj_get(scenario, "env"));
+    set_env(jv_obj_get(scenario, "env"), 1);
     server_set_output(collect);
     if (server_init()) {
         fatal = 1;
     } else {
         input = jv_obj_get(scenario, "input");
-        for (i = 0; input && i < jv_arr_len(input) && !fatal && !cut; i++) {
+        for (i = 0; input && i < jv_arr_len(input) && !fatal; i++) {
             const jv *item = jv_arr_get(input, i);
             if (jv_kind_of(item) == JV_OBJ) {
                 long long n = jv_int_val(jv_obj_get(item, "idle")), s;
@@ -447,13 +567,12 @@ int main(int argc, char **argv)
             } else {
                 size_t n;
                 char *bytes = line_bytes(item, &n);
-                if (pending && is_task4_call(bytes, n)) cut = 1;
-                else fatal = server_handle_line(bytes, n);
+                fatal = server_handle_line(bytes, n);
                 free(bytes);
             }
         }
     }
-    if (!cut) server_unhide_on_exit();   /* main's finally */
+    server_unhide_on_exit();   /* main's finally */
     status = fatal ? 1 : 0;
 
     if (tools_only) {
@@ -461,19 +580,23 @@ int main(int argc, char **argv)
         printf("%s %s (tools/list)\n", ok ? "PASS" : "FAIL", name);
         return ok ? 0 : 1;
     }
-    ok = compare(want, status, cut);
-    if (!ok) {
-        printf("FAIL %s\n", name);
-        return 1;
-    }
-    if (cut) {
-        printf("SKIP (task 4) %s: the prefix before its first Task 4 tool matches "
-               "(%lu of %lu stdout lines, %lu of %lu calls)\n", name,
-               (unsigned long)g_nout, (unsigned long)jv_arr_len(jv_obj_get(want, "stdout")),
-               (unsigned long)jv_arr_len(fake_calls()),
-               (unsigned long)jv_arr_len(jv_obj_get(want, "calls")));
-        return 77;
-    }
-    printf("PASS %s\n", name);
-    return 0;
+    ok = compare(want, status);
+    printf("%s %s\n", ok ? "PASS" : "FAIL", name);
+    return ok ? 0 : 1;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && strcmp(argv[1], "--input-lines") == 0) return input_lines(argv[2]);
+    if ((argc == 4 || argc == 5) && strcmp(argv[1], "--check-stdout") == 0)
+        return check_stdout(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
+    if (argc == 4 && strcmp(argv[1], "--check-calls") == 0) return check_calls(argv[2], argv[3]);
+#ifdef CU_RUNNER_LIVE
+    if (argc == 3 && strcmp(argv[1], "--live") == 0) return live(argv[2]);
+    fprintf(stderr, "usage: runner-live --live SCENARIO\n");
+    return 2;
+#else
+    return replay(argc, argv);
+#endif
 }

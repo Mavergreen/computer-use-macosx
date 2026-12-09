@@ -1,0 +1,7 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}"
+],
+"calls": [],
+"exit": 1
+}

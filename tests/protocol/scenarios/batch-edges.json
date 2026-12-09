@@ -1,0 +1,22 @@
+{
+"host_bundle": "com.example.Host",
+"env": {},
+"listdir": {},
+"canned": {
+ "host_window_at_point": [true]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"type\",\"text\":\"a\"},{\"action\":\"left_click\",\"coordinate\":[1,1]}]}},\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":\"ab\"}},\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":{\"x\":1}}},\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":5}},\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":[1]}]}},\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":5}]}},\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"type\",\"text\":\"a\"},{\"action\":\"hold_key\",\"text\":\"a\",\"duration\":\"\\u00c3\\u00a9\"}]}},\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"cursor_position\"},{\"action\":\"screenshot\"},{\"action\":\"zoom\"}]}},\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"screenshot\"},{\"action\":\"hold_key\",\"text\":\"a\",\"duration\":\"\\u00c3\\u00a9\"}]}},\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\"}"
+],
+"exemptions": ["Timing jitter: the 0.2 s pacing sleeps are virtual.", "JPEG bytes: placeholder base64.", "Log file: the free-form \"fatal\" line is not recorded."]
+}

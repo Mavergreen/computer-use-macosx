@@ -16,7 +16,9 @@ const char *cu_host_bundle(void);           /* HOST_BUNDLE, a byte string; NULL 
 
 jv *cu_list_displays(cu_exc *);
 jv *cu_screenshot(const jv *display_id /* JV_NULL = main */, double jpeg_quality, int max_dim, cu_exc *);
-jv *cu_zoom_region(long long display_id, long long x, long long y, long long w, long long h, cu_exc *);
+/* display_id is _last_shot["displayId"] as it came from cu_screenshot; the
+   region is screen points, which are floats when a display origin is. */
+jv *cu_zoom_region(const jv *display_id, double x, double y, double w, double h, cu_exc *);
 jv *cu_write_jpeg_to_disk(const char *b64, cu_exc *);   /* JV_STR path */
 jv *cu_cursor_position(cu_exc *);
 void cu_mouse_move(double x, double y, cu_exc *);

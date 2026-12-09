@@ -4,7 +4,12 @@
    canned {"raise": [Type, msg]} raises; otherwise the entry is the result.
    An empty queue gives the entry in defaults.json, except that
    read_clipboard returns the last write_clipboard text, and wait and
-   hold_key advance the virtual clock. */
+   hold_key advance the virtual clock.
+
+   The fake's sys.h is split: sys_listdir and sys_home are here, and the
+   virtual clock's sys_now, sys_sleep and sys_log are in fake_clock.c, so
+   runner-live can link src/sys_posix.c's real clock instead (and never
+   links src/sys_files.c). */
 
 #include <math.h>
 #include <stdio.h>
@@ -23,6 +28,7 @@ static const jv *g_listdir;
 static char *g_host;
 static jv *g_clipboard;
 static double g_clock = 1000.0;
+static FILE *g_stream;
 static char no_result_tag;
 
 static jv *dup_str(const char *utf8)
@@ -72,9 +78,19 @@ void fake_append_call(const char *name, jv *params)
     jv_arr_push(call, dup_str(name));
     jv_arr_push(call, params);
     jv_arr_push(g_calls, call);
+    if (g_stream) {
+        char *text = json_dump_py(call, 0);
+        fprintf(g_stream, "%s\n", text);
+        fflush(g_stream);
+        free(text);
+    }
 }
 
+void fake_stream_calls(FILE *f) { g_stream = f; }
+
 void fake_advance(double seconds) { g_clock += seconds; }
+
+double fake_now(void) { return g_clock; }
 
 /* fake_cu._call: log the call, then pop the queue. Returns the canned
    result (new reference), NULL with the exception set, or &NO_RESULT. */
@@ -147,14 +163,14 @@ jv *cu_screenshot(const jv *display_id, double jpeg_quality, int max_dim, cu_exc
     return ret("screenshot", p, e);
 }
 
-jv *cu_zoom_region(long long display_id, long long x, long long y, long long w, long long h, cu_exc *e)
+jv *cu_zoom_region(const jv *display_id, double x, double y, double w, double h, cu_exc *e)
 {
     jv *p = jv_obj(), *region = jv_arr();
-    jv_arr_push(region, jv_int(x));
-    jv_arr_push(region, jv_int(y));
-    jv_arr_push(region, jv_int(w));
-    jv_arr_push(region, jv_int(h));
-    jv_obj_set(p, "display_id", jv_int(display_id));
+    jv_arr_push(region, jv_float(x));
+    jv_arr_push(region, jv_float(y));
+    jv_arr_push(region, jv_float(w));
+    jv_arr_push(region, jv_float(h));
+    jv_obj_set(p, "display_id", jv_ref((jv *)display_id));
     jv_obj_set(p, "region_screen", region);
     jv_obj_set(p, "jpeg_quality", jv_float(0.85));
     return ret("zoom_region", p, e);
@@ -323,17 +339,7 @@ void cu_wait(long long ms, cu_exc *e)
     jv_unref(dflt("wait", r));
 }
 
-/* ---- sys.h ---- */
-
-double sys_now(void) { return g_clock; }
-
-void sys_sleep(double seconds)
-{
-    jv *p = jv_obj();
-    jv_obj_set(p, "seconds", jv_float(seconds));
-    fake_append_call("sleep", p);
-    fake_advance(seconds);
-}
+/* ---- sys.h: the files half (fake_clock.c has the clock half) ---- */
 
 jv *sys_listdir(const char *path)
 {
@@ -343,5 +349,3 @@ jv *sys_listdir(const char *path)
 }
 
 const char *sys_home(void) { return "~"; }
-
-void sys_log(const char *fmt, ...) { (void)fmt; }
