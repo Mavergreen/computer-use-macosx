@@ -1,0 +1,48 @@
+{
+ "unhide_idle": 3,
+ "runs": [
+  {"steps": [
+   ["call", "open_application", {"app": "TextEdit"}],
+   ["call", "key", {"text": "a"}],
+   ["call", "open_application", {"app": "Stickies"}],
+   ["call", "screenshot", {}],
+   ["visible", "TextEdit", "false", 2],
+   ["call", "write_clipboard", {"text": "desktop parity clipboard"}],
+   ["call", "read_clipboard", {}],
+   ["call", "mouse_move", {"coordinate": ["@cx", "@cy"]}],
+   ["pause", 0.5],
+   ["call", "cursor_position", {}],
+   ["call", "zoom", {"region": ["@cx-50", "@cy-40", "@cx+50", "@cy+40"], "save_to_disk": true}],
+   ["call", "computer_batch", {"actions": [
+    {"action": "key", "text": "cmd+n"},
+    {"action": "type", "text": "parity é 日本"},
+    {"action": "key", "text": "cmd+a"},
+    {"action": "key", "text": "cmd+c"},
+    {"action": "wait", "duration": 1}
+   ]}],
+   ["call", "read_clipboard", {}],
+   ["visible", "TextEdit", "false", 2],
+   ["visible", "TextEdit", "true", 10],
+   ["place_host_over_stickies"],
+   ["call", "open_application", {"app": "Stickies"}],
+   ["owners_at_point"],
+   ["call", "left_click", {"coordinate": ["@px", "@py"]}],
+   ["visible", "TextEdit", "false", 2],
+   ["frontmost"],
+   ["owners_at_point"],
+   ["activate", "TextEdit"],
+   ["call", "left_click", {"coordinate": ["@px", "@py"]}],
+   ["frontmost"],
+   ["call", "screenshot", {}],
+   ["visible", "TextEdit", "false", 2],
+   ["close_stdin"],
+   ["visible", "TextEdit", "true", 5]
+  ]},
+  {"steps": [
+   ["call", "screenshot", {}],
+   ["visible", "TextEdit", "false", 2],
+   ["sigterm"],
+   ["visible", "TextEdit", "true", 5]
+  ]}
+ ]
+}

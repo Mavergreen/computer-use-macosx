@@ -63,6 +63,57 @@ signal handling (`runner-live --live`) over the fake backend, on a pipe:
 - `eof-unhide`'s screenshot with `CU_MAVERICKS_UNHIDE_IDLE=1` and stdin held
   open for 3 s: `unhide_host` is called once, before EOF.
 
+## Desktop fixtures
+
+`tests/desktop-parity.sh` runs `tests/desktop/scenario.json` through
+`tests/desktop/drive.py` against a real 10.9 desktop, with TextEdit as the
+hosting terminal and Stickies as the target app, and diffs the normalized
+transcript against `tests/desktop/expected.json`, recorded from 20261202.1.
+Recording twice gives identical transcripts. What varies on a real desktop is
+normalized or left out:
+
+| What varies | How it is handled |
+|---|---|
+| JPEG bytes | Each image becomes `{"jpeg": true, "size": "ok"}`. The size is read with `sips`, and the image is checked against the size computed from the live main display. Any mismatch is recorded as `"WxH, expected WxH"`. The first screenshot is also compared with a `screencapture -x` taken right after it. Once the capture is downscaled, the two must be the same size, with a mean absolute difference below 6/255 on a 64x40 grid. |
+| Display geometry | The fixture holds no value that depends on the display. A screenshot is expected at the size the 1600-pixel rule gives. A zoom is expected at its region mapped through `_to_screen` and clamped as in `zoom_region`, with Python's true division and rounding. In the scenario, `@cx` and `@cy` stand for the screenshot's centre, offset by `+N` or `-N`. `cursor_position` must return the `mouse_move` target mapped to the screen and back, and is then recorded as such. |
+| Display ids | Replaced by `display <display-N>`, numbered in order of appearance. |
+| `/tmp/cu-mavericks-XXXXXX.jpg` names | Replaced by `<tmpjpeg>`; the files are deleted. |
+| The installed-apps suffix in `tools/list` | Removed. |
+| TextEdit's window positions | Not recorded; only the `visible` of the process, through System Events. |
+| Timing | The idle unhide (`CU_MAVERICKS_UNHIDE_IDLE=3`) and the unhide on exit are checked by polling for up to 10 and 5 seconds. Stickies copies asynchronously, so the batch ends with a 1-second `wait` before `read_clipboard`. |
+
+`open_application` always says `launched, but not confirmed frontmost within
+3.0s`: `NSWorkspace activeApplication` returns nil in a process that is not an
+application, as both engines are, so neither ever confirms. The guard still
+sees TextEdit in front, through `frontmostApplication`.
+
+The test needs an Aqua session (`launchctl managername`), and skips when
+TextEdit or Stickies is already running. It is the only test that touches the
+desktop, so it needs no lock while `run-repo-tests.sh` runs the other tests
+in parallel. The other tests use the fake backend, and the backend logic test
+uses only pure helpers.
+
+At the end, `drive.py` quits TextEdit and Stickies without saving. It puts
+back `~/Library/StickiesDatabase` as it was, deleting it if there was none,
+and restores the clipboard's text. It does this even when the run fails, and
+even when it is stopped by SIGTERM, SIGINT or SIGHUP, or by its 300-second
+deadline. Every command it runs, with any processes it starts, is killed after
+20 seconds. `desktop-parity.sh` passes SIGTERM, SIGINT and SIGHUP on to
+`drive.py`, waits for its teardown, and then exits 143, 130 or 129.
+
+The pointer guard is checked in two cases:
+- **TextEdit visible but not frontmost.** The scenario places TextEdit's window over a Stickies note, with Stickies in front, and clicks inside the TextEdit window. Both engines hide the host before they check the point, so the click is not refused ("Clicked."). It lands on the Stickies note beneath, and Stickies stays frontmost.
+- **TextEdit frontmost.** The click is refused by the frontmost-app guard.
+
+The "would land on" refusal cannot be recorded deterministically. It fires only when the window server still shows the host at the point after the hide and the 0.15-second recomposite. That is a race.
+
+The scenario pauses 0.5 seconds between `mouse_move` and `cursor_position`. Twice, `cursor_position` read the cursor's previous position without the pause.
+
+On a display of 1600 pixels or less in both dimensions, the screenshot is
+the display's own size, so the coordinate mapping is the identity. There the
+desktop test does not exercise scaling. The protocol fixtures cover scaling:
+the `displays` and `coords` scenarios.
+
 ## Kept defects
 
 `fatal-tools-list-nonascii-app` and `fatal-tools-list-rawbyte-app` (a non-ASCII `.app` name kills `tools/list`, whether or not it is UTF-8)
