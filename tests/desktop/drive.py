@@ -254,8 +254,11 @@ def frontmost_bundle():
 
 
 def modifier_flags():
+    # The keyboard's own state, not the session's: the combined session state
+    # keeps the flags of the last synthetic event, so after the scenario's own
+    # cmd+c it reads Command as down until a person presses a key.
     import Quartz
-    return int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState))
+    return int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState))
 
 
 def desktop_ready(target, front=None, flags=None, wait=READY_WAIT, sleep=None):
