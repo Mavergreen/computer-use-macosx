@@ -583,6 +583,32 @@ static void release_modifiers(uint64_t mods)
     }
 }
 
+/* The flag a modifier key's own keycode sets, or 0 for any other key. */
+static uint64_t modifier_key_flag(CGKeyCode code)
+{
+    switch (code) {
+    case 55: case 54: return kCGEventFlagMaskCommand;
+    case 56: case 60: return kCGEventFlagMaskShift;
+    case 58: case 61: return kCGEventFlagMaskAlternate;
+    case 59: case 62: return kCGEventFlagMaskControl;
+    case 63: return kCGEventFlagMaskSecondaryFn;
+    default: return 0;
+    }
+}
+
+/* A modifier key going down or up, as a keyboard sends it: a flags-changed
+   event whose flags say which modifiers are now held. A key-down event on a
+   modifier's keycode would leave the system reporting it not held. */
+static void post_modifier_key(CGKeyCode code, bool down, uint64_t mods)
+{
+    CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code, down);
+    if (!ev) return;
+    CGEventSetType(ev, kCGEventFlagsChanged);
+    CGEventSetFlags(ev, (CGEventFlags)(down ? mods | modifier_key_flag(code) : mods));
+    CGEventPost(kCGHIDEventTap, ev);
+    CFRelease(ev);
+}
+
 static void post_mouse(CGEventType kind, double x, double y, CGMouseButton button, int64_t click_count,
                        uint64_t flags)
 {
@@ -1057,6 +1083,10 @@ bool cu_key(const char *combo, size_t len, int repeat, cu_error *err)
                 ok = false;
             } else if (fallback) {
                 ok = type_text(fallback, fallback_len, err);
+            } else if (modifier_key_flag((CGKeyCode)code)) {
+                post_modifier_key((CGKeyCode)code, true, mods);
+                post_modifier_key((CGKeyCode)code, false, mods);
+                if (mods) release_modifiers(mods);
             } else {
                 post_key_pair((CGKeyCode)code, (CGEventFlags)mods, NULL, 0);
             }
@@ -1081,9 +1111,15 @@ bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
             free(fallback);
             return false;
         }
-        post_key((CGKeyCode)code, true, (CGEventFlags)mods);
-        sys_sleep(seconds > 0.0 ? seconds : 0.0);
-        post_key((CGKeyCode)code, false, (CGEventFlags)mods);
+        if (modifier_key_flag((CGKeyCode)code)) {
+            post_modifier_key((CGKeyCode)code, true, mods);
+            sys_sleep(seconds > 0.0 ? seconds : 0.0);
+            post_modifier_key((CGKeyCode)code, false, mods);
+        } else {
+            post_key((CGKeyCode)code, true, (CGEventFlags)mods);
+            sys_sleep(seconds > 0.0 ? seconds : 0.0);
+            post_key((CGKeyCode)code, false, (CGEventFlags)mods);
+        }
         if (mods) release_modifiers(mods);
         return !stopped(err);
     }
