@@ -10,7 +10,7 @@ if [ -z "${CU_NATIVE_BIN:-}" ]; then
   echo 'not-responding: set CU_NATIVE_BIN to the engine to probe -- skipping' >&2
   exit 77
 fi
-# The trigger below launches and quits TextEdit; never touch someone's documents.
+# platform: the trigger launches and quits TextEdit, so a running TextEdit (someone's documents) means skip
 if pgrep -x TextEdit >/dev/null 2>&1; then
   echo 'not-responding: TextEdit is running; quit it first -- skipping' >&2
   exit 77
@@ -60,13 +60,7 @@ if ! $cc -o "$tmp/probe" "$repo/tests/unresponsive-probe.c" -framework Applicati
   exit 1
 fi
 
-# An idle engine reads responsive however long it idles: the window server
-# only calls an app unresponsive once something waits in its queue undrained.
-# On a live desktop something always arrives -- another app launching, coming
-# forward and quitting sends every registered app a notice -- so the test
-# plays that part with a disposable TextEdit, then gives the engine `drain`
-# seconds to take the notice before asking. The old engine reads unresponsive
-# about 8 s after TextEdit quits.
+# platform: 10.9's window server calls an app unresponsive only once a notice waits undrained in its queue, so an idle engine reads responsive however long it idles; another app launching, coming forward and quitting sends every registered app such a notice, so a disposable TextEdit plays that part, and the old engine reads unresponsive about 8 s after it quits
 settle=5
 drain=12
 {
@@ -90,7 +84,7 @@ if ! grep -E '"id"[[:space:]]*:[[:space:]]*2([^0-9]|$)' "$tmp/out" | grep -q '"r
   echo "FAIL: $CU_NATIVE_BIN did not answer the cursor_position call" >&2
   exit 1
 fi
-# $pid is the subshell that exec'd the engine, so it is the engine's pid.
+# platform: $pid is the subshell that exec'd the engine, so it is the engine's pid
 textedit=yes
 open -a TextEdit --args -NSShowAppCentricOpenPanelInsteadOfUntitledFile NO -ApplePersistenceIgnoreState YES
 sleep 3

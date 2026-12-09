@@ -1,7 +1,6 @@
 #!/bin/sh
 # platform: macOS-only -- holds modifier keys on a real 10.9 desktop
-# Holding "shift" must leave the system reading Shift down until the hold
-# ends, and no chord, hold or stop signal may leave a modifier down after.
+# platform: a key-down on a modifier's keycode leaves 10.9 reading the modifier up, and a chord's flags stay set until a modifier goes up, so this checks Shift reads down during a hold and nothing stays down after a chord, a hold or a stop signal
 set -eu
 if [ "$(launchctl managername 2>/dev/null)" != Aqua ]; then
   echo 'modifier-state: no Aqua session -- skipping' >&2
