@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # platform: macOS-only -- imports the real cu_actions, which needs Mavericks' system PyObjC
 """record-logic.py SOURCE_DIR -- record the pure helpers of the real cu_actions.py
-into logic-expected.json.
+into logic-expected.json, restated under the native engine's rules.
 
 SOURCE_DIR holds cu_actions.py as it was at the reference commit in
 tests/protocol/REFERENCE, never from src/, which no longer has it:
@@ -12,12 +12,27 @@ tests/protocol/REFERENCE, never from src/, which no longer has it:
 
 Run it under a memory limit (ulimit -v 2000000). key()'s range(max(1,
 int(repeat))) is only recorded for repeats that fail before allocating a list,
-or are tiny.
+or are small.
 
 Importing cu_actions registers with the window server but posts no events.
 scroll_directional is called with mouse_move replaced by a no-op, so its
 direction check runs without moving the pointer. Inputs are JSON values, as
 the server would pass them: strings arrive as unicode.
+
+engine_rules() then restates the recording for the native backend
+(src/mac/keys.h), whose text is UTF-8 and whose numbers are C integers:
+- only string combos and modifiers are kept: the core spells any other value
+  as text before the backend sees it;
+- a combo with a lone surrogate is left out: UTF-8 cannot hold one, and the
+  core reads it as U+FFFD;
+- scroll_directional's direction check is left out: the core checks the
+  direction, and the backend takes an enum;
+- a scroll amount beyond int64 is left out, and PyObjC's int32 failure
+  becomes the engine's rule, {"error": ["scroll amount"]};
+- a repeat that Python failed with MemoryError or OverflowError is left out,
+  and the engine's limit is added: 1001 is {"error": ["repeat"]}.
+The rest is recorded as Python gave it. A failure ({"raise": ...}) is
+compared by failing, not by its words (tests/backend/logic_test.c).
 """
 from __future__ import print_function
 
@@ -27,8 +42,7 @@ import sys
 
 if len(sys.argv) != 2:
     sys.exit("usage: record-logic.py SOURCE_DIR")
-sys.path.insert(0, os.path.abspath(sys.argv[1]))
-import cu_actions as cu  # noqa: E402
+cu = None
 
 TEXTS = [
     u"", u" ", u"+", u"++", u" + ", u"shift", u"SHIFT", u" Shift ", u"ctrl+shift",
@@ -45,7 +59,7 @@ TEXTS = [
     12345678901234567890,
 ]
 
-REPEAT = [-5, 0, 1, 3, 2 ** 60, 2 ** 61, 2 ** 63 - 1, 2 ** 63, 2 ** 64, 10 ** 30]
+REPEAT = [-5, 0, 1, 3, 1000, 2 ** 60, 2 ** 61, 2 ** 63 - 1, 2 ** 63, 2 ** 64, 10 ** 30]
 
 SCROLL = [u"up", u"down", u"left", u"right", u"Up", u"", u"sideways", u"é",
           None, 3, [], [u"up"], {}, True]
@@ -88,8 +102,52 @@ def scroll(direction, amount=3):
     return None
 
 
-def main():
+INT64 = (-2 ** 63, 2 ** 63 - 1)
+
+
+def lone_surrogate(text):
+    i = 0
+    while i < len(text):
+        c = ord(text[i])
+        if 0xD800 <= c <= 0xDBFF and i + 1 < len(text) and 0xDC00 <= ord(text[i + 1]) <= 0xDFFF:
+            i += 2
+            continue
+        if 0xD800 <= c <= 0xDFFF:
+            return True
+        i += 1
+    return False
+
+
+def engine_rules(raw):
+    def text_case(case):
+        return isinstance(case[0], unicode) and not lone_surrogate(case[0])
+
+    def scroll_case(case):
+        amount = case[0][1]
+        if not INT64[0] <= amount <= INT64[1]:
+            return None
+        if "raise" in case[1]:
+            return [case[0], {"error": ["scroll amount"]}]
+        return case
+
     out = {
+        "parse_modifiers": [c for c in raw["parse_modifiers"] if text_case(c)],
+        "parse_combo": [c for c in raw["parse_combo"] if text_case(c)],
+        "char_to_key": raw["char_to_key"],
+        "scroll_amount": [c for c in map(scroll_case, raw["scroll_amount"]) if c],
+        "repeat": [c for c in raw["repeat"]
+                   if c[1].get("raise", [None])[0] not in ("MemoryError", "OverflowError")],
+    }
+    out["repeat"].append([1001, {"error": ["repeat"]}])
+    return out
+
+
+def main():
+    global cu
+    sys.path.insert(0, os.path.abspath(sys.argv[1]))
+    import cu_actions
+    cu = cu_actions
+    raw = {
         "parse_modifiers": [[t, outcome(cu.parse_modifiers, t)] for t in TEXTS],
         "parse_combo": [[t, outcome(combo, t)] for t in TEXTS],
         "char_to_key": sorted([ch.decode("ascii") if isinstance(ch, bytes) else ch,
@@ -98,7 +156,7 @@ def main():
         "scroll_amount": [[d, outcome(lambda da: scroll(*da), d)] for d in SCROLL_AMOUNTS],
         "repeat": [[r, outcome(repeat_count, r)] for r in REPEAT],
     }
-    json.dump(out, sys.stdout, indent=1, sort_keys=True)
+    json.dump(engine_rules(raw), sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 
 

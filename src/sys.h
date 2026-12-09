@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /* What the engine takes from the operating system. The real version is
-   src/sys_posix.c (with src/sys_posix.h for signals and the log file) and
+   src/sys_posix.c (with src/sys_posix.h for the log file) and
    src/sys_files.c; the fake is tests/protocol/fake_backend.c (files) and
    tests/protocol/fake_clock.c (a virtual clock). */
 

@@ -1,11 +1,6 @@
 #ifndef CU_BACKEND_H
 #define CU_BACKEND_H
 
-#ifdef CU_LEGACY_BACKEND
-/* src/server.c, src/main.c and src/mac/cu_actions.m, until Task 5. */
-#include "backend_legacy.h"
-#else
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -55,7 +50,8 @@ typedef struct {
     char *bundle_id;
     char *owner_name;
     char *title;
-    uint32_t display_id;
+    bool has_display;               /* false when no display is active */
+    uint32_t display_id;            /* the display holding its center (or the first); 0 without one */
     int64_t x, y, width, height;    /* bounds, in points */
     int64_t number;
     int64_t layer;                  /* 0 is the normal application layer */
@@ -123,5 +119,4 @@ bool cu_read_clipboard(char **text, size_t *len, cu_error *err);
 bool cu_write_clipboard(const char *text, size_t len, cu_error *err);
 bool cu_wait(int64_t ms, cu_error *err);
 
-#endif
 #endif

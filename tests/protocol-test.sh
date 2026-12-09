@@ -29,16 +29,6 @@ if ! $cc -o "$tmp/probe" "$tmp/probe.c" >/dev/null 2>&1; then
 fi
 
 cflags="-std=c99 -Wall -Wextra -Werror -O1"
-if ! $cc $cflags -o "$tmp/unit" \
-    "$repo/src/json.c" "$repo/src/py.c" "$repo/src/b64.c" "$repo/tests/protocol/unit.c" -lm; then
-  echo "FAIL: unit tests do not compile with $cc" >&2
-  exit 1
-fi
-if ! "$tmp/unit"; then
-  echo "FAIL: unit tests" >&2
-  exit 1
-fi
-echo "PASS: JSON and Python-semantics unit tests ($cc)"
 
 # platform: 10.9 has no git, so the pinned yyjson comes as GitHub's tarball of its commit, cached
 . "$repo/build/msc.sh"
@@ -75,8 +65,8 @@ proto="$repo/tests/protocol"
 src="$repo/src"
 yyflags="-I$YYJSON_SRC/src"
 mkdir "$tmp/obj"
-for f in json py b64 server sys_posix sys_files stdin_loop; do
-  if ! $cc $cflags -DCU_LEGACY_BACKEND -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
+for f in main sys_posix sys_files loop_posix; do
+  if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
     echo "FAIL: src/$f.c does not compile with $cc" >&2
     exit 1
   fi
@@ -87,13 +77,9 @@ for f in "$src"/core/*.c; do
     exit 1
   fi
 done
-if ! $cc $cflags -c -o "$tmp/obj/loop_posix.o" "$src/loop_posix.c"; then
-  echo "FAIL: src/loop_posix.c does not compile with $cc" >&2
-  exit 1
-fi
 echo "PASS: every engine source compiles as shipped ($cc)"
 if ! $cc $cflags -o "$tmp/sys_files_unit" \
-    "$src/json.c" "$src/sys_files.c" "$proto/sys_files_unit.c" -lm; then
+    "$src/sys_files.c" "$proto/sys_files_unit.c"; then
   echo "FAIL: sys_files unit checks do not compile with $cc" >&2
   exit 1
 fi

@@ -1301,129 +1301,6 @@
      "\u0000"
     ]
    }
-  ], 
-  [
-   "\ud800", 
-   {
-    "ok": [
-     0, 
-     null, 
-     "\ud800"
-    ]
-   }
-  ], 
-  [
-   "cmd+\udc00", 
-   {
-    "ok": [
-     1048576, 
-     null, 
-     "\udc00"
-    ]
-   }
-  ], 
-  [
-   null, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'NoneType' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   0, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'int' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   1, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'int' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   2.5, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'float' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   true, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'bool' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   false, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'bool' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   [], 
-   {
-    "raise": [
-     "AttributeError", 
-     "'list' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   [
-    "shift"
-   ], 
-   {
-    "raise": [
-     "AttributeError", 
-     "'list' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   {}, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'dict' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   {
-    "a": 1
-   }, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'dict' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   12345678901234567890, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'long' object has no attribute 'split'"
-    ]
-   }
   ]
  ], 
  "parse_modifiers": [
@@ -1924,112 +1801,6 @@
      "not a modifier key: u'\\x00'"
     ]
    }
-  ], 
-  [
-   "\ud800", 
-   {
-    "raise": [
-     "ValueError", 
-     "not a modifier key: u'\\ud800'"
-    ]
-   }
-  ], 
-  [
-   "cmd+\udc00", 
-   {
-    "raise": [
-     "ValueError", 
-     "not a modifier key: u'\\udc00'"
-    ]
-   }
-  ], 
-  [
-   null, 
-   {
-    "ok": 0
-   }
-  ], 
-  [
-   0, 
-   {
-    "ok": 0
-   }
-  ], 
-  [
-   1, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'int' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   2.5, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'float' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   true, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'bool' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   false, 
-   {
-    "ok": 0
-   }
-  ], 
-  [
-   [], 
-   {
-    "ok": 0
-   }
-  ], 
-  [
-   [
-    "shift"
-   ], 
-   {
-    "raise": [
-     "AttributeError", 
-     "'list' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   {}, 
-   {
-    "ok": 0
-   }
-  ], 
-  [
-   {
-    "a": 1
-   }, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'dict' object has no attribute 'split'"
-    ]
-   }
-  ], 
-  [
-   12345678901234567890, 
-   {
-    "raise": [
-     "AttributeError", 
-     "'long' object has no attribute 'split'"
-    ]
-   }
   ]
  ], 
  "repeat": [
@@ -2058,56 +1829,16 @@
    }
   ], 
   [
-   1152921504606846976, 
+   1000, 
    {
-    "raise": [
-     "MemoryError", 
-     ""
-    ]
+    "ok": 1000
    }
   ], 
   [
-   2305843009213693952, 
+   1001, 
    {
-    "raise": [
-     "MemoryError", 
-     ""
-    ]
-   }
-  ], 
-  [
-   9223372036854775807, 
-   {
-    "raise": [
-     "MemoryError", 
-     ""
-    ]
-   }
-  ], 
-  [
-   9223372036854775808, 
-   {
-    "raise": [
-     "OverflowError", 
-     "range() result has too many items"
-    ]
-   }
-  ], 
-  [
-   18446744073709551616, 
-   {
-    "raise": [
-     "OverflowError", 
-     "range() result has too many items"
-    ]
-   }
-  ], 
-  [
-   1000000000000000000000000000000, 
-   {
-    "raise": [
-     "OverflowError", 
-     "range() result has too many items"
+    "error": [
+     "repeat"
     ]
    }
   ]
@@ -2128,9 +1859,8 @@
     2147483648
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2149,9 +1879,8 @@
     -2147483649
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2170,9 +1899,8 @@
     -2147483648
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2191,9 +1919,8 @@
     2147483648
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2203,9 +1930,8 @@
     -2147483648
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2224,9 +1950,8 @@
     9223372036854775807
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2236,9 +1961,8 @@
     9223372036854775807
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2248,9 +1972,8 @@
     -9223372036854775808
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'int' of wrong magnitude"
+    "error": [
+     "scroll amount"
     ]
    }
   ], 
@@ -2260,151 +1983,8 @@
     -9223372036854775808
    ], 
    {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'long' of wrong magnitude"
-    ]
-   }
-  ], 
-  [
-   [
-    "up", 
-    9223372036854775808
-   ], 
-   {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'long' of wrong magnitude"
-    ]
-   }
-  ], 
-  [
-   [
-    "down", 
-    18446744073709551616
-   ], 
-   {
-    "raise": [
-     "ValueError", 
-     "depythonifying 'int', got 'long' of wrong magnitude"
-    ]
-   }
-  ]
- ], 
- "scroll_directional": [
-  [
-   "up", 
-   {
-    "ok": null
-   }
-  ], 
-  [
-   "down", 
-   {
-    "ok": null
-   }
-  ], 
-  [
-   "left", 
-   {
-    "ok": null
-   }
-  ], 
-  [
-   "right", 
-   {
-    "ok": null
-   }
-  ], 
-  [
-   "Up", 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got u'Up'"
-    ]
-   }
-  ], 
-  [
-   "", 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got u''"
-    ]
-   }
-  ], 
-  [
-   "sideways", 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got u'sideways'"
-    ]
-   }
-  ], 
-  [
-   "\u00e9", 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got u'\\xe9'"
-    ]
-   }
-  ], 
-  [
-   null, 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got None"
-    ]
-   }
-  ], 
-  [
-   3, 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got 3"
-    ]
-   }
-  ], 
-  [
-   [], 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got []"
-    ]
-   }
-  ], 
-  [
-   [
-    "up"
-   ], 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got [u'up']"
-    ]
-   }
-  ], 
-  [
-   {}, 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got {}"
-    ]
-   }
-  ], 
-  [
-   true, 
-   {
-    "raise": [
-     "ValueError", 
-     "scroll direction must be up/down/left/right, got True"
+    "error": [
+     "scroll amount"
     ]
    }
   ]

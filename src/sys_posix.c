@@ -1,12 +1,13 @@
-/* The real sys.h for the native engine, in POSIX C: what mcp_server.py takes
-   from the time, signal and errno modules and from its log file. The
-   filesystem half of sys.h (sys_home, sys_listdir) is src/sys_files.c. */
+/* The real sys.h for the native engine, in POSIX C: the clock, sleeps that
+   a stop signal ends, the log file and stdout. The stop signal itself is
+   src/loop_posix.c's; the filesystem half of sys.h (sys_home, sys_listdir)
+   is src/sys_files.c. */
 
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
-#include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,46 +17,17 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "server.h"
+#include "core/core.h"
+#include "loop.h"
 #include "sys.h"
 #include "sys_posix.h"
 
-static volatile sig_atomic_t g_stop;
+/* A sleep wakes this often to look for a stop signal, in case the signal
+   arrived just before nanosleep began and so did not interrupt it. */
+#define SLEEP_SLICE 0.05
+
 static FILE *g_log;
 
-/* port: mcp_server._on_signal (the handler only records the signal) */
-static void on_signal(int sig)
-{
-    (void)sig;
-    g_stop = 1;
-}
-
-/* port: mcp_server._on_signal */
-void sys_exit_if_stopped(void)
-{
-    if (g_stop) {
-        server_unhide_on_exit();
-        _exit(0);
-    }
-}
-
-/* port: mcp_server.main (signal.signal for SIGTERM, SIGHUP and SIGINT), and
-   the module-level signal.signal(signal.SIGPIPE, signal.SIG_DFL) */
-void sys_install_signals(void)
-{
-    static const int sigs[] = { SIGTERM, SIGHUP, SIGINT };
-    struct sigaction sa;
-    size_t i;
-    memset(&sa, 0, sizeof sa);
-    sigemptyset(&sa.sa_mask);
-    sa.sa_handler = SIG_DFL;
-    sigaction(SIGPIPE, &sa, NULL);
-    sa.sa_handler = on_signal;
-    sa.sa_flags = 0;   /* no SA_RESTART: select() and nanosleep() return EINTR */
-    for (i = 0; i < sizeof sigs / sizeof sigs[0]; i++) sigaction(sigs[i], &sa, NULL);
-}
-
-/* port: mcp_server.time.time */
 double sys_now(void)
 {
     struct timeval tv;
@@ -63,23 +35,27 @@ double sys_now(void)
     return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
 }
 
-/* port: mcp_server.time.sleep (a signal ends it through _on_signal) */
+bool sys_stopping(void) { return loop_posix_stopping(); }
+
+/* The time left is counted down from what each nanosleep slept, not read
+   from the wall clock, so a clock step neither stretches nor cuts it. */
 void sys_sleep(double seconds)
 {
+    double left = seconds, slice;
     struct timespec req, rem;
-    sys_exit_if_stopped();
     if (!(seconds > 0)) return;
-    req.tv_sec = (time_t)seconds;
-    req.tv_nsec = (long)((seconds - (double)req.tv_sec) * 1e9);
-    if (req.tv_nsec > 999999999L) req.tv_nsec = 999999999L;
-    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
-        sys_exit_if_stopped();
-        req = rem;
+    while (!sys_stopping() && left > 0) {
+        slice = left < SLEEP_SLICE ? left : SLEEP_SLICE;
+        req.tv_sec = (time_t)slice;
+        req.tv_nsec = (long)((slice - (double)req.tv_sec) * 1e9);
+        /* a signal ends it early (no SA_RESTART), and rem says how early */
+        if (nanosleep(&req, &rem) != 0 && errno == EINTR)
+            slice -= (double)rem.tv_sec + (double)rem.tv_nsec / 1e9;
+        left -= slice;
     }
-    sys_exit_if_stopped();
 }
 
-/* port: mcp_server._DEFAULT_LOG (os.makedirs of its directory; errors ignored) */
+/* mkdir -p, ignoring errors: the open that follows reports them. */
 static void make_dirs(const char *path)
 {
     char *p = malloc(strlen(path) + 1), *s;
@@ -96,25 +72,26 @@ static void make_dirs(const char *path)
     free(p);
 }
 
-/* port: mcp_server.LOG_PATH (and _LOG, opened for appending, line-buffered) */
-int sys_open_log(const char *home)
+bool sys_open_log(const char *home)
 {
     const char *path = getenv("CU_MAVERICKS_LOG");
     const char *tail = "/.cache/claude-mavericks";
     char *dir = malloc(strlen(home) + strlen(tail) + sizeof "/cu.log");
+    int saved;
     if (!dir) abort();
     strcpy(dir, strcmp(home, "/") == 0 ? "" : home);
     strcat(dir, tail);
     make_dirs(dir);
     strcat(dir, "/cu.log");
     g_log = fopen(path ? path : dir, "a");
+    saved = errno;
     free(dir);
-    if (!g_log) return 1;
+    errno = saved;
+    if (!g_log) return false;
     setvbuf(g_log, NULL, _IOLBF, 0);
-    return 0;
+    return true;
 }
 
-/* port: mcp_server.log */
 void sys_log(const char *fmt, ...)
 {
     char stamp[32];
@@ -132,7 +109,9 @@ void sys_log(const char *fmt, ...)
     fputc('\n', g_log);
 }
 
-/* port: mcp_server.send (sys.stdout.write and flush, and its IOError handling) */
+/* One reply and its newline, to fd 1. When the client has gone (EPIPE or
+   EBADF) the session ends: the host is unhidden and the exit is 0. Any
+   other write error is logged, the host unhidden, and the exit is 1. */
 void sys_write_stdout(const char *line, size_t n)
 {
     char *buf = malloc(n + 1);
@@ -147,16 +126,13 @@ void sys_write_stdout(const char *line, size_t n)
             done += (size_t)w;
             continue;
         }
-        if (errno == EINTR) {
-            sys_exit_if_stopped();
-            continue;
-        }
+        if (errno == EINTR) continue;
         if (errno == EPIPE || errno == EBADF) {
-            server_unhide_on_exit();   /* parent died; don't leave the terminal hidden */
+            core_shutdown();
             _exit(0);
         }
-        sys_log("fatal: IOError: [Errno %d] %s", errno, strerror(errno));
-        server_unhide_on_exit();       /* main's finally */
+        sys_log("writing a reply failed: %s", strerror(errno));
+        core_shutdown();
         _exit(1);
     }
     free(buf);

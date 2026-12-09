@@ -251,6 +251,14 @@ static bool conv_app(yyjson_val *v, cu_app *a, const char *what, cu_error *err)
     return false;
 }
 
+/* A window's displayId: null when no display is active. */
+static bool get_display(yyjson_val *v, bool *has, uint32_t *id, const char *what, cu_error *err)
+{
+    *has = !yyjson_is_null(yyjson_obj_get(v, "displayId"));
+    *id = 0;
+    return !*has || get_u32(v, "displayId", id, what, err);
+}
+
 static bool conv_window(yyjson_val *v, cu_window *w, const char *what, cu_error *err)
 {
     static const char *const keys[] = { "bundleId", "ownerName", "windowTitle", "displayId",
@@ -262,7 +270,7 @@ static bool conv_window(yyjson_val *v, cu_window *w, const char *what, cu_error 
     snprintf(bw, sizeof bw, "%s's bounds", what);
     if (only_keys(v, keys, what, err) && get_str(v, "bundleId", &w->bundle_id, what, err) &&
         get_str(v, "ownerName", &w->owner_name, what, err) &&
-        get_str(v, "windowTitle", &w->title, what, err) && get_u32(v, "displayId", &w->display_id, what, err) &&
+        get_str(v, "windowTitle", &w->title, what, err) && get_display(v, &w->has_display, &w->display_id, what, err) &&
         (b = field(v, "bounds", what, err)) != NULL && only_keys(b, bounds_keys, bw, err) &&
         get_int(b, "x", &w->x, bw, err) && get_int(b, "y", &w->y, bw, err) &&
         get_int(b, "width", &w->width, bw, err) && get_int(b, "height", &w->height, bw, err) &&

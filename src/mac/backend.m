@@ -1,0 +1,1468 @@
+/* The Mac backend (src/backend.h): Quartz events and display captures,
+   AppKit's workspace and pasteboard, in Objective-C with manual reference
+   counting (-fno-objc-arc). Every entry point runs inside its own
+   autorelease pool. Text crosses the interface as UTF-8 with a length;
+   inside, it becomes UTF-16 for NSString and Quartz. Timed pauses (wait,
+   a held key, the drag's steps, typing's gaps) go through sys_sleep, which
+   a stop signal (sys_stopping) cuts short, and the call then ends; so
+   SIGTERM during a wait or a held key ends the session promptly. The other
+   waits run the run loop (pump) for at most 0.1 s at a time, and
+   open_application checks sys_stopping around each of them.
+
+   Written for the compat guard's strict Objective-C analyzer, which must
+   know every receiver's class: a value whose class the binary does not show
+   (an argument, a collection element, the id that +alloc, -init... or
+   +imageRepWithData: is declared to return) is first checked with
+   isKindOfClass:, which the analyzer reads as a downcast when the value is a
+   send's result or a function's argument; so a collection element is handed
+   to a helper first. Strings are split and stripped in C, on UTF-8, and
+   read out of NSString and CFString through CFStringGetCharacters.
+
+   Why the strict guard passes (Drydock 0.12, src/objc/classify.c and
+   macho-reader.c), and what keeps it passing:
+   - -Os (CMakeLists.txt). The reader follows an isKindOfClass: answer only
+     through optimized code's register tests, not -O0's stack spills.
+   - The downcast's class operand is objc_getClass("Name") (CLASS below), a
+     class literal the reader recognizes; [Name class] is a send's result and
+     does not count.
+   - OUT_OF_LINE helpers keep each checked object an incoming argument, and
+     keep clang from hoisting a loop's selector loads into spilled registers
+     ("selector not recovered"). Each loop body that sends calls one.
+   - Switch shapes: AppleClang places a wide switch's jump table inside
+     __text, which the reader decodes as a possible selector reference and
+     then cannot measure. Tables are looked up with loops and if chains for
+     that reason; the remaining switches are small enough to compile to
+     branches.
+   - A value from two sources (a merge) is never sent to: each path sends to
+     its own value, or hands it to a helper as an argument.
+   If a later compiler or edit breaks this, the documented alternatives are
+   schema-2 build evidence (MAVERGREEN_OBJC_BUILD_EVIDENCE with
+   MAVERGREEN_OBJC_SOURCE_ROOT), whose reviewed R2 type rows hold while the
+   source files they cite keep their hashes, rather than for one revision;
+   and MAVERGREEN_OBJC_DSYM, through which the analyzer resolves sends the
+   build inlined (it matches C and Objective-C functions only out of line).
+   An INGREDIENTS.md objc-api deviation is the last resort: Drydock matches
+   its record against the artifact's own SHA-256 and the send's site address
+   (src/objc/main.c, load_exception and apply_exceptions), so every rebuild
+   that changes the binary needs new records. */
+
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <Foundation/Foundation.h>
+
+#include <errno.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <objc/runtime.h>
+
+#include "../backend.h"
+#include "../sys.h"
+#include "keys.h"
+
+/* The class named NAME, looked up by objc_getClass("NAME"): the form of
+   class operand the analyzer reads an isKindOfClass: downcast from. */
+#define CLASS(name) ((Class)objc_getClass(#name))
+
+/* Keeps a function out of line, so that its object argument stays an
+   argument (inlined into a loop, it is an element the analyzer cannot
+   follow). */
+#define OUT_OF_LINE __attribute__((noinline))
+
+#define STOPPED "a stop signal arrived"
+
+static char *g_host_bundle;     /* NULL when no host was detected */
+static bool g_initialized;
+
+/* Allocation failure ends the process, as it does in the core. */
+static void *xmalloc(size_t n)
+{
+    void *p = malloc(n ? n : 1);
+    if (!p) abort();
+    return p;
+}
+
+static char *xstrdup(const char *s)
+{
+    char *d = xmalloc(strlen(s) + 1);
+    strcpy(d, s);
+    return d;
+}
+
+/* ---- Text ------------------------------------------------------------------ */
+
+/* The code point at s[*i], moving *i past it. The core sends valid UTF-8;
+   a byte that does not start a valid sequence reads as U+FFFD. */
+static uint32_t next_char(const char *s, size_t n, size_t *i)
+{
+    const unsigned char *u = (const unsigned char *)s + *i;
+    size_t left = n - *i, len, k;
+    uint32_t c;
+    if (u[0] < 0x80) {
+        (*i)++;
+        return u[0];
+    }
+    if (u[0] >= 0xC2 && u[0] <= 0xDF) { len = 2; c = u[0] & 0x1F; }
+    else if (u[0] >= 0xE0 && u[0] <= 0xEF) { len = 3; c = u[0] & 0x0F; }
+    else if (u[0] >= 0xF0 && u[0] <= 0xF4) { len = 4; c = u[0] & 0x07; }
+    else { (*i)++; return 0xFFFD; }
+    if (len > left) {
+        (*i)++;
+        return 0xFFFD;
+    }
+    for (k = 1; k < len; k++) {
+        if ((u[k] & 0xC0) != 0x80) {
+            (*i)++;
+            return 0xFFFD;
+        }
+        c = (c << 6) | (u[k] & 0x3F);
+    }
+    if ((len == 3 && c < 0x800) || (len == 4 && (c < 0x10000 || c > 0x10FFFF)) || (c >= 0xD800 && c <= 0xDFFF)) {
+        (*i)++;
+        return 0xFFFD;
+    }
+    *i += len;
+    return c;
+}
+
+/* UTF-8 as UTF-16 units: malloc'd, *count of them. */
+static unichar *units_of(const char *s, size_t n, size_t *count)
+{
+    unichar *u = xmalloc(n * sizeof *u);   /* never more units than bytes */
+    size_t i = 0, k = 0;
+    uint32_t c;
+    while (i < n) {
+        c = next_char(s, n, &i);
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            u[k++] = (unichar)(0xD800 + (c >> 10));
+            u[k++] = (unichar)(0xDC00 + (c & 0x3FF));
+        } else {
+            u[k++] = (unichar)c;
+        }
+    }
+    *count = k;
+    return u;
+}
+
+/* UTF-16 units as UTF-8, malloc'd and NUL-terminated, *len bytes (len may
+   be NULL). A lone surrogate becomes U+FFFD. */
+static char *utf8_of_units(const unichar *u, size_t n, size_t *len)
+{
+    char *s = xmalloc(n * 3 + 1);
+    size_t i, k = 0;
+    uint32_t c;
+    for (i = 0; i < n; i++) {
+        c = u[i];
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (u[i + 1] - 0xDC00u);
+            i++;
+        } else if (c >= 0xD800 && c <= 0xDFFF) {
+            c = 0xFFFD;
+        }
+        if (c < 0x80) {
+            s[k++] = (char)c;
+        } else if (c < 0x800) {
+            s[k++] = (char)(0xC0 | (c >> 6));
+            s[k++] = (char)(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            s[k++] = (char)(0xE0 | (c >> 12));
+            s[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            s[k++] = (char)(0x80 | (c & 0x3F));
+        } else {
+            s[k++] = (char)(0xF0 | (c >> 18));
+            s[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+            s[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            s[k++] = (char)(0x80 | (c & 0x3F));
+        }
+    }
+    s[k] = 0;
+    if (len) *len = k;
+    return s;
+}
+
+/* A CFString's text as malloc'd UTF-8; "" for NULL or anything else. */
+static char *text_of_cf(CFTypeRef v, size_t *len)
+{
+    CFIndex n;
+    unichar *u;
+    char *s;
+    if (!v || CFGetTypeID(v) != CFStringGetTypeID()) {
+        if (len) *len = 0;
+        return xstrdup("");
+    }
+    n = CFStringGetLength((CFStringRef)v);
+    u = xmalloc((size_t)n * sizeof *u);
+    CFStringGetCharacters((CFStringRef)v, CFRangeMake(0, n), u);
+    s = utf8_of_units(u, (size_t)n, len);
+    free(u);
+    return s;
+}
+
+/* An NSString's text as malloc'd UTF-8; "" for nil or anything else. */
+OUT_OF_LINE static char *text_of(id s, size_t *len)
+{
+    if (![s isKindOfClass:CLASS(NSString)]) return text_of_cf(NULL, len);
+    return text_of_cf((CFTypeRef)s, len);
+}
+
+/* UTF-8 as an autoreleased NSString. */
+static NSString *ns_of(const char *s, size_t n)
+{
+    size_t count;
+    unichar *u;
+    NSString *ns;
+    if (n == 0) return @"";
+    u = units_of(s, n, &count);
+    ns = [NSString stringWithCharacters:u length:count];
+    free(u);
+    return ns;
+}
+
+/* Lowercased, as NSString's lowercaseString does it: malloc'd UTF-8. (Not
+   through ns_of, whose result merges two values.) */
+OUT_OF_LINE static char *lowered(const char *s, size_t n, size_t *len)
+{
+    size_t count;
+    unichar *u;
+    NSString *ns;
+    if (n == 0) return text_of_cf(NULL, len);
+    u = units_of(s, n, &count);
+    ns = [NSString stringWithCharacters:u length:count];
+    free(u);
+    return text_of([ns lowercaseString], len);
+}
+
+static bool same_text(const char *a, size_t an, const char *b, size_t bn)
+{
+    return an == bn && memcmp(a, b, an) == 0;
+}
+
+/* True, with err set, once a stop signal has arrived. */
+static bool stopped(cu_error *err)
+{
+    if (!sys_stopping()) return false;
+    cu_error_set(err, STOPPED);
+    return true;
+}
+
+/* ---- Start-up --------------------------------------------------------------- */
+
+/* The terminal this session runs in: its bundle id from the environment
+   Launch Services gives it, or else the one its TERM_PROGRAM names. */
+static const char *detect_host_bundle(void)
+{
+    static const char *const by_program[][2] = {
+        { "Apple_Terminal", "com.apple.Terminal" },
+        { "iTerm.app", "com.googlecode.iterm2" },
+        { "ghostty", "com.mitchellh.ghostty" },
+        { "kitty", "net.kovidgoyal.kitty" },
+        { "WarpTerminal", "dev.warp.Warp-Stable" },
+        { "vscode", "com.microsoft.VSCode" },
+    };
+    const char *bid = getenv("__CFBundleIdentifier");
+    const char *program = getenv("TERM_PROGRAM");
+    size_t i;
+    if (bid && *bid) return bid;
+    if (!program) program = "";
+    for (i = 0; i < sizeof by_program / sizeof by_program[0]; i++)
+        if (strcmp(program, by_program[i][0]) == 0) return by_program[i][1];
+    return NULL;
+}
+
+/* A process that may post events and read the pasteboard, without a Dock
+   icon or a menu bar. */
+void cu_backend_init(void)
+{
+    @autoreleasepool {
+        const char *host;
+        if (g_initialized) return;
+        g_initialized = true;
+        NSApplication *app = [NSApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        host = detect_host_bundle();
+        g_host_bundle = host ? xstrdup(host) : NULL;
+    }
+}
+
+const char *cu_host_bundle(void) { return g_host_bundle; }
+
+/* Runs the run loop for a while, so that AppKit's cached views of the
+   workspace catch up. */
+OUT_OF_LINE static void pump(double seconds)
+{
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+/* ---- Displays --------------------------------------------------------------- */
+
+#define MAX_DISPLAYS 16
+
+static uint32_t displays(cu_display out[MAX_DISPLAYS])
+{
+    CGDirectDisplayID ids[MAX_DISPLAYS];
+    uint32_t count = 0, i;
+    CGDirectDisplayID main_id;
+    CGGetActiveDisplayList(MAX_DISPLAYS, ids, &count);
+    main_id = CGMainDisplayID();
+    for (i = 0; i < count; i++) {
+        CGRect b = CGDisplayBounds(ids[i]);
+        out[i].id = ids[i];
+        out[i].is_main = ids[i] == main_id;
+        out[i].origin_x = (int64_t)b.origin.x;
+        out[i].origin_y = (int64_t)b.origin.y;
+        out[i].width = (int64_t)b.size.width;
+        out[i].height = (int64_t)b.size.height;
+        out[i].pixels_wide = (int64_t)CGDisplayPixelsWide(ids[i]);
+        out[i].pixels_high = (int64_t)CGDisplayPixelsHigh(ids[i]);
+    }
+    return count;
+}
+
+bool cu_list_displays(cu_display **out, size_t *count, cu_error *err)
+{
+    @autoreleasepool {
+        cu_display d[MAX_DISPLAYS];
+        uint32_t n = displays(d);
+        (void)err;
+        *out = xmalloc(n * sizeof **out);
+        memcpy(*out, d, n * sizeof **out);
+        *count = n;
+        return true;
+    }
+}
+
+/* ---- Captures --------------------------------------------------------------- */
+
+/* The representation as JPEG at the quality given, base64-encoded:
+   malloc'd, or NULL when AppKit cannot encode it. */
+OUT_OF_LINE static char *jpeg_base64(id rep, double quality)
+{
+    NSDictionary *props = [NSDictionary dictionaryWithObject:[NSNumber numberWithDouble:quality]
+                                                      forKey:NSImageCompressionFactor];
+    if (![rep isKindOfClass:CLASS(NSBitmapImageRep)]) return NULL;
+    NSData *data = [(NSBitmapImageRep *)rep representationUsingType:NSJPEGFileType properties:props];
+    if (![data isKindOfClass:CLASS(NSData)]) return NULL;
+    NSString *b64 = [data base64EncodedStringWithOptions:0];
+    if (![b64 isKindOfClass:CLASS(NSString)]) return NULL;
+    return text_of_cf((CFTypeRef)b64, NULL);
+}
+
+/* A bitmap of the image, autoreleased; nil if AppKit gives back something
+   else. */
+static id rep_of_image(CGImageRef img)
+{
+    id rep = [NSBitmapImageRep alloc];
+    if (![rep isKindOfClass:CLASS(NSBitmapImageRep)]) return nil;
+    rep = [(NSBitmapImageRep *)rep initWithCGImage:img];
+    return [rep autorelease];
+}
+
+/* rep's src rectangle drawn into dst of a new image of the given size, as a
+   bitmap. */
+OUT_OF_LINE static id redrawn(id rep, NSSize size, NSRect dst, NSRect src)
+{
+    id image = [NSImage alloc];
+    NSData *tiff;
+    if (![image isKindOfClass:CLASS(NSImage)]) return nil;
+    image = [(NSImage *)image initWithSize:size];
+    if (![image isKindOfClass:CLASS(NSImage)]) return nil;
+    [image autorelease];
+    [image lockFocus];
+    if ([rep isKindOfClass:CLASS(NSBitmapImageRep)])
+        [(NSBitmapImageRep *)rep drawInRect:dst fromRect:src operation:NSCompositeCopy fraction:1.0 respectFlipped:YES hints:nil];
+    [image unlockFocus];
+    tiff = [image TIFFRepresentation];
+    return [NSBitmapImageRep imageRepWithData:tiff];
+}
+
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err)
+{
+    @autoreleasepool {
+        CGDirectDisplayID did = display_id ? *display_id : CGMainDisplayID();
+        CGImageRef img = CGDisplayCreateImage(did);
+        int64_t w, h, out_w, out_h;
+        CGRect bounds;
+        char *b64;
+        if (!img) {
+            cu_error_set(err, "could not capture display %u", (unsigned)did);
+            return false;
+        }
+        id rep = rep_of_image(img);
+        CGImageRelease(img);
+        w = (int64_t)CGDisplayPixelsWide(did);
+        h = (int64_t)CGDisplayPixelsHigh(did);
+        out_w = w;
+        out_h = h;
+        if (max_dim && (w > h ? w : h) > max_dim) {
+            double scale = max_dim / (double)(w > h ? w : h);
+            out_w = (int64_t)(w * scale);
+            out_h = (int64_t)(h * scale);
+            rep = redrawn(rep, NSMakeSize(out_w, out_h), NSMakeRect(0, 0, out_w, out_h), NSMakeRect(0, 0, w, h));
+        }
+        b64 = jpeg_base64(rep, jpeg_quality);
+        if (!b64) {
+            cu_error_set(err, "could not encode display %u as JPEG", (unsigned)did);
+            return false;
+        }
+        bounds = CGDisplayBounds(did);
+        out->base64 = b64;
+        out->width = out_w;
+        out->height = out_h;
+        out->display_id = did;
+        out->origin_x = (int64_t)bounds.origin.x;
+        out->origin_y = (int64_t)bounds.origin.y;
+        out->display_width = w;
+        out->display_height = h;
+        return true;
+    }
+}
+
+/* v truncated toward zero and clamped to [lo, hi]. */
+static bool clamp_whole(double v, int64_t lo, int64_t hi, int64_t *out, cu_error *err)
+{
+    int64_t t;
+    if (isnan(v) || isinf(v)) {
+        cu_error_set(err, "the zoom region must be finite numbers");
+        return false;
+    }
+    v = trunc(v);
+    if (v >= 9223372036854775807.0) t = INT64_MAX;
+    else if (v <= -9223372036854775808.0) t = INT64_MIN;
+    else t = (int64_t)v;
+    t = t < hi ? t : hi;
+    *out = t > lo ? t : lo;
+    return true;
+}
+
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height, cu_image *out,
+                    cu_error *err)
+{
+    @autoreleasepool {
+        CGImageRef img = CGDisplayCreateImage(display_id);
+        int64_t full_w, full_h, rx, ry, rw, rh;
+        char *b64;
+        if (!img) {
+            cu_error_set(err, "could not capture display %u", (unsigned)display_id);
+            return false;
+        }
+        id rep = rep_of_image(img), zoomed;
+        CGImageRelease(img);
+        full_w = (int64_t)CGDisplayPixelsWide(display_id);
+        full_h = (int64_t)CGDisplayPixelsHigh(display_id);
+        if (!clamp_whole(x, 0, full_w - 1, &rx, err) || !clamp_whole(y, 0, full_h - 1, &ry, err) ||
+            !clamp_whole(width, 1, full_w - rx, &rw, err) || !clamp_whole(height, 1, full_h - ry, &rh, err))
+            return false;
+        zoomed = redrawn(rep, NSMakeSize(rw, rh), NSMakeRect(0, 0, rw, rh), NSMakeRect(rx, full_h - ry - rh, rw, rh));
+        b64 = jpeg_base64(zoomed, 0.85);
+        if (!b64) {
+            cu_error_set(err, "could not encode the zoomed region of display %u as JPEG", (unsigned)display_id);
+            return false;
+        }
+        out->base64 = b64;
+        out->width = rw;
+        out->height = rh;
+        return true;
+    }
+}
+
+/* The base64 text decoded, autoreleased; nil when it is not base64. */
+static id decoded(const char *base64)
+{
+    NSString *s = [NSString stringWithUTF8String:base64];
+    id data;
+    if (!s) return nil;
+    data = [NSData alloc];
+    if (![data isKindOfClass:CLASS(NSData)]) return nil;
+    data = [(NSData *)data initWithBase64EncodedString:s options:0];
+    return [data autorelease];
+}
+
+/* Writes all of data to fd: false, with errno set, when it cannot. */
+OUT_OF_LINE static bool write_data(int fd, id data)
+{
+    const char *p;
+    size_t left;
+    ssize_t w;
+    if (![data isKindOfClass:CLASS(NSData)]) {
+        errno = EINVAL;
+        return false;
+    }
+    p = [(NSData *)data bytes];
+    left = [(NSData *)data length];
+    while (left) {
+        w = write(fd, p, left);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        p += w;
+        left -= (size_t)w;
+    }
+    return true;
+}
+
+bool cu_write_jpeg_to_disk(const char *base64, char **path, cu_error *err)
+{
+    @autoreleasepool {
+        char name[] = "/tmp/cu-mavericks-XXXXXX.jpg";
+        id data = decoded(base64);
+        int fd, saved;
+        if (!data) {
+            cu_error_set(err, "the image to save is not valid base64");
+            return false;
+        }
+        fd = mkstemps(name, 4);
+        if (fd < 0) {
+            cu_error_set(err, "could not create %s: %s", name, strerror(errno));
+            return false;
+        }
+        if (!write_data(fd, data)) {
+            saved = errno;
+            close(fd);
+            unlink(name);
+            cu_error_set(err, "could not write %s: %s", name, strerror(saved));
+            return false;
+        }
+        close(fd);
+        *path = xstrdup(name);
+        return true;
+    }
+}
+
+/* ---- Mouse ------------------------------------------------------------------ */
+
+/* Where the cursor is, in whole points. */
+static void cursor_point(double *x, double *y)
+{
+    CGEventRef ev = CGEventCreate(NULL);
+    CGPoint p = CGEventGetLocation(ev);
+    if (ev) CFRelease(ev);
+    *x = (double)(int64_t)p.x;
+    *y = (double)(int64_t)p.y;
+}
+
+bool cu_cursor_position(cu_point *out, cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        cursor_point(&out->x, &out->y);
+        return true;
+    }
+}
+
+static void post_mouse(CGEventType kind, double x, double y, CGMouseButton button, int64_t click_count,
+                       uint64_t flags)
+{
+    CGEventRef ev = CGEventCreateMouseEvent(NULL, kind, CGPointMake(x, y), button);
+    /* WebKit and many AppKit controls treat clickState=0 as "not really a
+       click"; mouse-down/up always carry >= 1, moves don't carry the field. */
+    if (kind != kCGEventMouseMoved)
+        CGEventSetIntegerValueField(ev, kCGMouseEventClickState, click_count > 1 ? click_count : 1);
+    if (flags) CGEventSetFlags(ev, (CGEventFlags)flags);
+    CGEventPost(kCGHIDEventTap, ev);
+    if (ev) CFRelease(ev);
+}
+
+bool cu_mouse_move(double x, double y, cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        post_mouse(kCGEventMouseMoved, x, y, kCGMouseButtonLeft, 1, 0);
+        return true;
+    }
+}
+
+/* clicks down-up pairs, each carrying its click count, so that the second
+   and third make a double and a triple click. */
+bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, cu_error *err)
+{
+    @autoreleasepool {
+        CGEventType down = kCGEventLeftMouseDown, up = kCGEventLeftMouseUp;
+        CGMouseButton btn = kCGMouseButtonLeft;
+        int i;
+        (void)err;
+        if (button == CU_BUTTON_RIGHT) {
+            down = kCGEventRightMouseDown;
+            up = kCGEventRightMouseUp;
+            btn = kCGMouseButtonRight;
+        } else if (button == CU_BUTTON_MIDDLE) {
+            down = kCGEventOtherMouseDown;
+            up = kCGEventOtherMouseUp;
+            btn = kCGMouseButtonCenter;
+        }
+        for (i = 1; i < clicks + 1; i++) {
+            post_mouse(down, x, y, btn, i, mods);
+            post_mouse(up, x, y, btn, i, mods);
+        }
+        return true;
+    }
+}
+
+bool cu_left_mouse_down(cu_error *err)
+{
+    @autoreleasepool {
+        double x, y;
+        (void)err;
+        cursor_point(&x, &y);
+        post_mouse(kCGEventLeftMouseDown, x, y, kCGMouseButtonLeft, 1, 0);
+        return true;
+    }
+}
+
+bool cu_left_mouse_up(cu_error *err)
+{
+    @autoreleasepool {
+        double x, y;
+        (void)err;
+        cursor_point(&x, &y);
+        post_mouse(kCGEventLeftMouseUp, x, y, kCGMouseButtonLeft, 1, 0);
+        return true;
+    }
+}
+
+/* Down at the start, 20 drag steps 10 ms apart, then up at the end. A stop
+   signal releases the button where the drag has got to. */
+bool cu_left_click_drag(double end_x, double end_y, const cu_point *start, cu_error *err)
+{
+    @autoreleasepool {
+        const int steps = 20;
+        const double dwell = 0.01;
+        double sx, sy, px, py;
+        int i;
+        if (start) {
+            sx = start->x;
+            sy = start->y;
+        } else {
+            cursor_point(&sx, &sy);
+        }
+        post_mouse(kCGEventLeftMouseDown, sx, sy, kCGMouseButtonLeft, 1, 0);
+        for (i = 1; i < steps + 1; i++) {
+            double t = i / (double)steps;
+            px = sx + (end_x - sx) * t;
+            py = sy + (end_y - sy) * t;
+            post_mouse(kCGEventLeftMouseDragged, px, py, kCGMouseButtonLeft, 1, 0);
+            sys_sleep(dwell);
+            if (stopped(err)) {
+                post_mouse(kCGEventLeftMouseUp, px, py, kCGMouseButtonLeft, 1, 0);
+                return false;
+            }
+        }
+        post_mouse(kCGEventLeftMouseUp, end_x, end_y, kCGMouseButtonLeft, 1, 0);
+        return true;
+    }
+}
+
+bool keys_scroll_deltas(cu_scroll_dir dir, int64_t amount, int32_t *dy, int32_t *dx, cu_error *err)
+{
+    bool negate = dir == CU_SCROLL_DOWN || dir == CU_SCROLL_RIGHT;
+    int64_t v;
+    if (dir != CU_SCROLL_UP && dir != CU_SCROLL_DOWN && dir != CU_SCROLL_LEFT && dir != CU_SCROLL_RIGHT) {
+        cu_error_set(err, "unknown scroll direction %d", (int)dir);
+        return false;
+    }
+    if (negate ? amount < -(int64_t)INT32_MAX || amount > (int64_t)INT32_MAX + 1
+               : amount < INT32_MIN || amount > INT32_MAX) {
+        cu_error_set(err, "scroll amount %lld is more lines than a scroll wheel event holds", (long long)amount);
+        return false;
+    }
+    v = negate ? -amount : amount;
+    *dy = dir == CU_SCROLL_UP || dir == CU_SCROLL_DOWN ? (int32_t)v : 0;
+    *dx = dir == CU_SCROLL_LEFT || dir == CU_SCROLL_RIGHT ? (int32_t)v : 0;
+    return true;
+}
+
+/* The pointer moves first, then one wheel event scrolls amount lines. */
+bool cu_scroll(double x, double y, cu_scroll_dir dir, int64_t amount, cu_error *err)
+{
+    @autoreleasepool {
+        int32_t dy, dx;
+        CGEventRef ev;
+        if (!cu_mouse_move(x, y, err)) return false;
+        if (!keys_scroll_deltas(dir, amount, &dy, &dx, err)) return false;
+        ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, dy, dx);
+        CGEventPost(kCGHIDEventTap, ev);
+        if (ev) CFRelease(ev);
+        return true;
+    }
+}
+
+/* ---- Keyboard --------------------------------------------------------------- */
+
+typedef struct { const char *name; int code; } keycode_entry;
+
+/* Key names and their virtual keycodes on a US layout (Carbon's
+   HIToolbox/Events.h). */
+static const keycode_entry KEYCODES[] = {
+    { "a", 0 }, { "s", 1 }, { "d", 2 }, { "f", 3 }, { "h", 4 }, { "g", 5 }, { "z", 6 }, { "x", 7 }, { "c", 8 }, { "v", 9 },
+    { "b", 11 }, { "q", 12 }, { "w", 13 }, { "e", 14 }, { "r", 15 }, { "y", 16 }, { "t", 17 },
+    { "1", 18 }, { "2", 19 }, { "3", 20 }, { "4", 21 }, { "6", 22 }, { "5", 23 }, { "=", 24 }, { "9", 25 }, { "7", 26 },
+    { "-", 27 }, { "8", 28 }, { "0", 29 }, { "]", 30 }, { "o", 31 }, { "u", 32 }, { "[", 33 }, { "i", 34 }, { "p", 35 },
+    { "l", 37 }, { "j", 38 }, { "'", 39 }, { "k", 40 }, { ";", 41 }, { "\\", 42 }, { ",", 43 }, { "/", 44 }, { "n", 45 },
+    { "m", 46 }, { ".", 47 }, { "`", 50 },
+    { "space", 49 }, { "return", 36 }, { "enter", 36 }, { "tab", 48 }, { "escape", 53 }, { "esc", 53 },
+    { "delete", 51 }, { "backspace", 51 }, { "forwarddelete", 117 },
+    { "up", 126 }, { "down", 125 }, { "left", 123 }, { "right", 124 },
+    { "home", 115 }, { "end", 119 }, { "pageup", 116 }, { "pagedown", 121 },
+    { "f1", 122 }, { "f2", 120 }, { "f3", 99 }, { "f4", 118 }, { "f5", 96 }, { "f6", 97 }, { "f7", 98 }, { "f8", 100 },
+    { "f9", 101 }, { "f10", 109 }, { "f11", 103 }, { "f12", 111 },
+    { "shift", 56 }, { "control", 59 }, { "ctrl", 59 }, { "option", 58 }, { "alt", 58 },
+    { "command", 55 }, { "cmd", 55 }, { "meta", 55 }, { "fn", 63 },
+};
+
+typedef struct { const char *name; CGEventFlags flag; } modifier_entry;
+
+static const modifier_entry MODIFIER_FLAGS[] = {
+    { "shift", kCGEventFlagMaskShift },
+    { "control", kCGEventFlagMaskControl },
+    { "ctrl", kCGEventFlagMaskControl },
+    { "option", kCGEventFlagMaskAlternate },
+    { "alt", kCGEventFlagMaskAlternate },
+    { "command", kCGEventFlagMaskCommand },
+    { "cmd", kCGEventFlagMaskCommand },
+    { "meta", kCGEventFlagMaskCommand },
+    { "fn", kCGEventFlagMaskSecondaryFn },
+};
+
+typedef struct { char ch; int code; } char_entry;
+
+/* The characters typed without shift, and their keys. */
+static const char_entry CHAR_KEYS[] = {
+    { 'a', 0 }, { 's', 1 }, { 'd', 2 }, { 'f', 3 }, { 'h', 4 }, { 'g', 5 }, { 'z', 6 }, { 'x', 7 }, { 'c', 8 }, { 'v', 9 },
+    { 'b', 11 }, { 'q', 12 }, { 'w', 13 }, { 'e', 14 }, { 'r', 15 }, { 'y', 16 }, { 't', 17 },
+    { '1', 18 }, { '2', 19 }, { '3', 20 }, { '4', 21 }, { '6', 22 }, { '5', 23 }, { '=', 24 }, { '9', 25 }, { '7', 26 },
+    { '-', 27 }, { '8', 28 }, { '0', 29 }, { ']', 30 }, { 'o', 31 }, { 'u', 32 }, { '[', 33 }, { 'i', 34 }, { 'p', 35 },
+    { 'l', 37 }, { 'j', 38 }, { '\'', 39 }, { 'k', 40 }, { ';', 41 }, { '\\', 42 }, { ',', 43 }, { '/', 44 }, { 'n', 45 },
+    { 'm', 46 }, { '.', 47 }, { '`', 50 },
+    { ' ', 49 }, { '\t', 48 }, { '\n', 36 }, { '\r', 36 },
+};
+
+typedef struct { char ch, base; } shift_entry;
+
+/* The characters typed with shift, and the unshifted character on the same
+   key. */
+static const shift_entry SHIFTED_KEYS[] = {
+    { 'A', 'a' }, { 'B', 'b' }, { 'C', 'c' }, { 'D', 'd' }, { 'E', 'e' }, { 'F', 'f' }, { 'G', 'g' }, { 'H', 'h' },
+    { 'I', 'i' }, { 'J', 'j' }, { 'K', 'k' }, { 'L', 'l' }, { 'M', 'm' }, { 'N', 'n' }, { 'O', 'o' }, { 'P', 'p' },
+    { 'Q', 'q' }, { 'R', 'r' }, { 'S', 's' }, { 'T', 't' }, { 'U', 'u' }, { 'V', 'v' }, { 'W', 'w' }, { 'X', 'x' },
+    { 'Y', 'y' }, { 'Z', 'z' },
+    { '!', '1' }, { '@', '2' }, { '#', '3' }, { '$', '4' }, { '%', '5' }, { '^', '6' }, { '&', '7' }, { '*', '8' },
+    { '(', '9' }, { ')', '0' },
+    { '_', '-' }, { '+', '=' }, { '{', '[' }, { '}', ']' }, { '|', '\\' }, { ':', ';' }, { '"', '\'' },
+    { '<', ',' }, { '>', '.' }, { '?', '/' }, { '~', '`' },
+};
+
+static int g_char_code[128];
+static CGEventFlags g_char_mods[128];
+static bool g_char_loaded;
+
+static void load_char_keys(void)
+{
+    size_t i;
+    if (g_char_loaded) return;
+    g_char_loaded = true;
+    for (i = 0; i < 128; i++) g_char_code[i] = -1;
+    for (i = 0; i < sizeof CHAR_KEYS / sizeof CHAR_KEYS[0]; i++) {
+        g_char_code[(unsigned char)CHAR_KEYS[i].ch] = CHAR_KEYS[i].code;
+        g_char_mods[(unsigned char)CHAR_KEYS[i].ch] = 0;
+    }
+    for (i = 0; i < sizeof SHIFTED_KEYS / sizeof SHIFTED_KEYS[0]; i++) {
+        g_char_code[(unsigned char)SHIFTED_KEYS[i].ch] = g_char_code[(unsigned char)SHIFTED_KEYS[i].base];
+        g_char_mods[(unsigned char)SHIFTED_KEYS[i].ch] = kCGEventFlagMaskShift;
+    }
+}
+
+bool keys_char_to_key(uint32_t ch, int *code, uint64_t *mods)
+{
+    load_char_keys();
+    if (ch >= 128 || g_char_code[ch] < 0) return false;
+    *code = g_char_code[ch];
+    *mods = g_char_mods[ch];
+    return true;
+}
+
+static int keycode_of(const char *name, size_t n)
+{
+    size_t i;
+    for (i = 0; i < sizeof KEYCODES / sizeof KEYCODES[0]; i++)
+        if (same_text(name, n, KEYCODES[i].name, strlen(KEYCODES[i].name))) return KEYCODES[i].code;
+    return -1;
+}
+
+static bool modifier_of(const char *name, size_t n, uint64_t *flag)
+{
+    size_t i;
+    for (i = 0; i < sizeof MODIFIER_FLAGS / sizeof MODIFIER_FLAGS[0]; i++) {
+        if (same_text(name, n, MODIFIER_FLAGS[i].name, strlen(MODIFIER_FLAGS[i].name))) {
+            *flag = MODIFIER_FLAGS[i].flag;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* White space around a key name: Unicode 5.2's White_Space characters, and
+   U+001C to U+001F. */
+static bool is_space(uint32_t c)
+{
+    return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
+           c == 0x180E || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F ||
+           c == 0x205F || c == 0x3000;
+}
+
+/* The "+"-separated parts of s that hold more than white space, each
+   stripped and lowercased: a malloc'd array of *count malloc'd strings,
+   with their lengths in *lens (malloc'd). */
+static char **combo_parts(const char *s, size_t n, size_t **lens, size_t *count)
+{
+    char **parts = xmalloc((n + 1) * sizeof *parts);
+    size_t i = 0, j, a, b, k, m;
+    *lens = xmalloc((n + 1) * sizeof **lens);
+    *count = 0;
+    for (;;) {
+        for (j = i; j < n && s[j] != '+'; j++)
+            ;
+        a = i;
+        b = j;
+        while (a < b) {
+            k = a;
+            if (!is_space(next_char(s, b, &k))) break;
+            a = k;
+        }
+        while (b > a) {
+            k = b - 1;
+            while (k > a && ((unsigned char)s[k] & 0xC0) == 0x80) k--;
+            m = k;
+            if (!is_space(next_char(s, b, &m))) break;
+            b = k;
+        }
+        if (a < b) {
+            parts[*count] = lowered(s + a, b - a, &(*lens)[*count]);
+            (*count)++;
+        }
+        if (j >= n) break;
+        i = j + 1;
+    }
+    return parts;
+}
+
+static void free_parts(char **parts, size_t *lens, size_t count)
+{
+    size_t i;
+    for (i = 0; i < count; i++) free(parts[i]);
+    free(parts);
+    free(lens);
+}
+
+/* Whether s is one character of the Basic Multilingual Plane. */
+static bool one_bmp_char(const char *s, size_t n)
+{
+    size_t i = 0;
+    uint32_t c;
+    if (n == 0) return false;
+    c = next_char(s, n, &i);
+    return i == n && c <= 0xFFFF;
+}
+
+bool keys_parse_combo(const char *combo, size_t len, uint64_t *mods_out, int *code, char **fallback,
+                      size_t *fallback_len, cu_error *err)
+{
+    @autoreleasepool {
+        size_t *lens, count, i;
+        char **parts = combo_parts(combo, len, &lens, &count);
+        uint64_t mods = 0, flag;
+        int kc;
+        *fallback = NULL;
+        *fallback_len = 0;
+        if (count == 0) {
+            free_parts(parts, lens, count);
+            cu_error_set(err, "the key combo \"%.*s\" names no key", (int)len, combo);
+            return false;
+        }
+        for (i = 0; i + 1 < count; i++) {
+            if (!modifier_of(parts[i], lens[i], &flag)) {
+                cu_error_set(err, "\"%.*s\" in the key combo \"%.*s\" is not a modifier key", (int)lens[i], parts[i],
+                             (int)len, combo);
+                free_parts(parts, lens, count);
+                return false;
+            }
+            mods |= flag;
+        }
+        kc = keycode_of(parts[count - 1], lens[count - 1]);
+        if (kc >= 0) {
+            *code = kc;
+        } else if (one_bmp_char(parts[count - 1], lens[count - 1])) {
+            *code = -1;
+            *fallback = parts[count - 1];
+            *fallback_len = lens[count - 1];
+            parts[count - 1] = NULL;
+        } else {
+            cu_error_set(err, "unknown key \"%.*s\"", (int)lens[count - 1], parts[count - 1]);
+            free_parts(parts, lens, count);
+            return false;
+        }
+        free_parts(parts, lens, count);
+        *mods_out = mods;
+        return true;
+    }
+}
+
+bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods_out, cu_error *err)
+{
+    @autoreleasepool {
+        size_t *lens, count, i;
+        char **parts = combo_parts(text, len, &lens, &count);
+        uint64_t mods = 0, flag;
+        for (i = 0; i < count; i++) {
+            if (!modifier_of(parts[i], lens[i], &flag)) {
+                cu_error_set(err, "\"%.*s\" is not a modifier key", (int)lens[i], parts[i]);
+                free_parts(parts, lens, count);
+                return false;
+            }
+            mods |= flag;
+        }
+        free_parts(parts, lens, count);
+        *mods_out = mods;
+        return true;
+    }
+}
+
+bool keys_repeat_count(int repeat, int *count, cu_error *err)
+{
+    if (repeat > KEYS_MAX_REPEAT) {
+        cu_error_set(err, "repeat must be at most %d, not %d", KEYS_MAX_REPEAT, repeat);
+        return false;
+    }
+    *count = repeat > 1 ? repeat : 1;
+    return true;
+}
+
+/* One keyboard event of hold_key, with explicit flags. Always set them
+   (even 0): CGEventCreateKeyboardEvent with a NULL source inherits the
+   system's current modifier state. */
+static void post_key(CGKeyCode code, bool down, CGEventFlags mods)
+{
+    CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code, down);
+    CGEventSetFlags(ev, mods);
+    CGEventPost(kCGHIDEventTap, ev);
+    if (ev) CFRelease(ev);
+}
+
+/* A down/up pair: create both events, set the flags on each, then the
+   characters on each (when units is given), then post down and up. */
+static void post_key_pair(CGKeyCode code, CGEventFlags mods, const UniChar *units, UniCharCount n)
+{
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, code, true);
+    CGEventRef up = CGEventCreateKeyboardEvent(NULL, code, false);
+    CGEventSetFlags(down, mods);
+    CGEventSetFlags(up, mods);
+    if (units) {
+        CGEventKeyboardSetUnicodeString(down, n, units);
+        CGEventKeyboardSetUnicodeString(up, n, units);
+    }
+    CGEventPost(kCGHIDEventTap, down);
+    CGEventPost(kCGHIDEventTap, up);
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+}
+
+/* Each character as a key pair carrying it, 5 ms apart: on the key a US
+   layout types it with, or else on keycode 0, which the characters then
+   override. */
+static bool type_text(const char *text, size_t len, cu_error *err)
+{
+    const double inter_delay = 0.005;
+    size_t i = 0;
+    while (i < len) {
+        UniChar units[2];
+        UniCharCount n;
+        uint32_t c = next_char(text, len, &i);
+        int keycode = 0;
+        uint64_t mods = 0;
+        if (c >= 0x10000) {
+            units[0] = (UniChar)(0xD800 + ((c - 0x10000) >> 10));
+            units[1] = (UniChar)(0xDC00 + ((c - 0x10000) & 0x3FF));
+            n = 2;
+        } else {
+            units[0] = (UniChar)c;
+            n = 1;
+            if (!keys_char_to_key(c, &keycode, &mods)) {
+                keycode = 0;
+                mods = 0;
+            }
+        }
+        post_key_pair((CGKeyCode)keycode, (CGEventFlags)mods, units, n);
+        sys_sleep(inter_delay);
+        if (stopped(err)) return false;
+    }
+    return true;
+}
+
+bool cu_type_text(const char *text, size_t len, cu_error *err)
+{
+    @autoreleasepool {
+        return type_text(text, len, err);
+    }
+}
+
+bool cu_key(const char *combo, size_t len, int repeat, cu_error *err)
+{
+    @autoreleasepool {
+        uint64_t mods = 0;
+        int code = 0, count, k;
+        char *fallback;
+        size_t fallback_len;
+        bool ok = true;
+        if (!keys_parse_combo(combo, len, &mods, &code, &fallback, &fallback_len, err)) return false;
+        if (!keys_repeat_count(repeat, &count, err)) {
+            free(fallback);
+            return false;
+        }
+        for (k = 0; ok && k < count; k++) {
+            if (stopped(err)) {
+                ok = false;
+            } else if (fallback) {
+                ok = type_text(fallback, fallback_len, err);
+            } else {
+                post_key_pair((CGKeyCode)code, (CGEventFlags)mods, NULL, 0);
+            }
+        }
+        free(fallback);
+        return ok;
+    }
+}
+
+/* Down, a sleep, up. A stop signal cuts the sleep short; the key is
+   released all the same. */
+bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
+{
+    @autoreleasepool {
+        uint64_t mods = 0;
+        int code = 0;
+        char *fallback;
+        size_t fallback_len;
+        if (!keys_parse_combo(combo, len, &mods, &code, &fallback, &fallback_len, err)) return false;
+        if (fallback) {
+            cu_error_set(err, "cannot hold \"%.*s\": it is not the name of a key", (int)len, combo);
+            free(fallback);
+            return false;
+        }
+        post_key((CGKeyCode)code, true, (CGEventFlags)mods);
+        sys_sleep(seconds > 0.0 ? seconds : 0.0);
+        post_key((CGKeyCode)code, false, (CGEventFlags)mods);
+        return !stopped(err);
+    }
+}
+
+/* ---- Applications ----------------------------------------------------------- */
+
+/* A value's text lowercased, "" when it is not a string. */
+OUT_OF_LINE static char *lowered_text(id x, size_t *len)
+{
+    size_t n;
+    char *t = text_of(x, &n), *l = lowered(t, n, len);
+    free(t);
+    return l;
+}
+
+/* Whether the active application's bundle id or name, lowercased, is the
+   target. */
+OUT_OF_LINE static bool active_app_is(const char *target, size_t tlen)
+{
+    NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+    NSDictionary *d;
+    char *bid, *name;
+    size_t bn, nn;
+    bool same;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    d = [ws activeApplication];
+#pragma clang diagnostic pop
+    bid = lowered_text([d objectForKey:@"NSApplicationBundleIdentifier"], &bn);
+    name = lowered_text([d objectForKey:@"NSApplicationName"], &nn);
+    same = same_text(target, tlen, bid, bn) || same_text(target, tlen, name, nn);
+    free(bid);
+    free(name);
+    return same;
+}
+
+/* A name with a dot and no space is tried as a bundle id first, then as an
+   application's name. Once launched, it has 3 seconds to come to the
+   front. */
+bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err)
+{
+    @autoreleasepool {
+        const double wait_seconds = 3.0;
+        bool bundle_like = memchr(app, '.', len) && !memchr(app, ' ', len);
+        NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+        NSString *name = ns_of(app, len);
+        BOOL ok = NO;
+        char *target;
+        size_t tlen;
+        double deadline;
+        out->launched = false;
+        out->activated = false;
+        out->note = NULL;
+        if (bundle_like)
+            ok = [ws launchAppWithBundleIdentifier:name
+                                           options:NSWorkspaceLaunchDefault
+                    additionalEventParamDescriptor:nil
+                                  launchIdentifier:NULL];
+        if (!ok) ok = [ws launchApplication:name];
+        if (!ok) return true;
+        out->launched = true;
+        target = lowered(app, len, &tlen);
+        deadline = sys_now() + wait_seconds;
+        while (sys_now() < deadline) {
+            if (stopped(err)) {
+                free(target);
+                return false;
+            }
+            pump(0.1);
+            out->activated = active_app_is(target, tlen);
+            if (out->activated) break;
+        }
+        free(target);
+        if (stopped(err)) return false;
+        if (!out->activated)
+            out->note = xstrdup("launched, but not confirmed frontmost within 3.0s; "
+                                "verify focus with a screenshot before typing");
+        return true;
+    }
+}
+
+/* Whether a, a running application, has this bundle id. */
+OUT_OF_LINE static bool app_has_bundle(id a, const char *bundle_id)
+{
+    char *bid;
+    bool same;
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
+    bid = text_of([a bundleIdentifier], NULL);
+    same = strcmp(bid, bundle_id) == 0;
+    free(bid);
+    return same;
+}
+
+/* The running application with this bundle id, or nil. */
+static id running_with_bundle(const char *bundle_id)
+{
+    pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
+    for (id a in [[NSWorkspace sharedWorkspace] runningApplications])
+        if (app_has_bundle(a, bundle_id)) return a;
+    return nil;
+}
+
+/* a.hide(); false when a is not a running application */
+OUT_OF_LINE static bool hide_app(id a)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
+    [a hide];
+    return true;
+}
+
+/* a.unhide(); false when a is not a running application */
+OUT_OF_LINE static bool unhide_app(id a)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
+    [a unhide];
+    return true;
+}
+
+/* a's name for people, "" when it has none or is not a running
+   application */
+OUT_OF_LINE static char *app_name(id a)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return xstrdup("");
+    return text_of([a localizedName], NULL);
+}
+
+/* a's bundle id, "" when it has none or is not a running application */
+OUT_OF_LINE static char *app_bundle(id a)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return xstrdup("");
+    return text_of([a bundleIdentifier], NULL);
+}
+
+bool cu_hide_host(bool *hidden, cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        *hidden = g_host_bundle && *g_host_bundle && hide_app(running_with_bundle(g_host_bundle));
+        return true;
+    }
+}
+
+bool cu_unhide_host(cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        if (g_host_bundle && *g_host_bundle) unhide_app(running_with_bundle(g_host_bundle));
+        return true;
+    }
+}
+
+bool cu_host_display_name(char **name, cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        *name = g_host_bundle && *g_host_bundle ? app_name(running_with_bundle(g_host_bundle)) : xstrdup("");
+        return true;
+    }
+}
+
+bool cu_frontmost_bundle(char **bundle_id, cu_error *err)
+{
+    @autoreleasepool {
+        NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+        NSDictionary *d;
+        NSRunningApplication *a;
+        (void)err;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        d = [ws activeApplication];
+#pragma clang diagnostic pop
+        if ([d count]) {
+            *bundle_id = text_of([d objectForKey:@"NSApplicationBundleIdentifier"], NULL);
+            if (**bundle_id) return true;
+            free(*bundle_id);
+        }
+        pump(0.05);
+        a = [ws frontmostApplication];
+        *bundle_id = app_bundle(a);
+        return true;
+    }
+}
+
+/* A window-info dictionary's value for key, or NULL. */
+static CFTypeRef info_get(CFTypeRef d, CFStringRef key)
+{
+    if (!d || CFGetTypeID(d) != CFDictionaryGetTypeID()) return NULL;
+    return CFDictionaryGetValue((CFDictionaryRef)d, key);
+}
+
+/* A window-info number, or dflt when it is missing. */
+static double info_num(CFTypeRef d, CFStringRef key, double dflt)
+{
+    CFTypeRef v = info_get(d, key);
+    double x;
+    if (!v || CFGetTypeID(v) != CFNumberGetTypeID()) return dflt;
+    CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &x);
+    return x;
+}
+
+/* A number truncated toward zero, within int64 (NaN is 0). */
+static int64_t whole(double v)
+{
+    if (isnan(v)) return 0;
+    v = trunc(v);
+    if (v >= 9223372036854775807.0) return INT64_MAX;
+    if (v <= -9223372036854775808.0) return INT64_MIN;
+    return (int64_t)v;
+}
+
+/* x // y for y > 0 */
+static int64_t floordiv(int64_t x, int64_t y)
+{
+    int64_t q = x / y;
+    if ((x % y != 0) && ((x < 0) != (y < 0))) q--;
+    return q;
+}
+
+/* Whether the running application with this pid is the host. */
+OUT_OF_LINE static bool pid_is_host(pid_t pid)
+{
+    NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    return a && app_has_bundle(a, g_host_bundle);
+}
+
+/* The topmost normal window holding the point, if it is the host's. Menus
+   and overlays (other layers) and nearly transparent windows are passed
+   over. */
+bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err)
+{
+    @autoreleasepool {
+        CFArrayRef raw;
+        CFIndex i, n;
+        (void)err;
+        *hit = false;
+        if (!g_host_bundle) return true;
+        raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                                         kCGNullWindowID);
+        n = raw ? CFArrayGetCount(raw) : 0;
+        for (i = 0; i < n; i++) {
+            CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
+            double bx, by, bw, bh;
+            if (whole(info_num(w, kCGWindowLayer, 0)) != 0) continue;
+            if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
+            b = info_get(w, kCGWindowBounds);
+            bx = info_num(b, CFSTR("X"), 0);
+            by = info_num(b, CFSTR("Y"), 0);
+            bw = info_num(b, CFSTR("Width"), 0);
+            bh = info_num(b, CFSTR("Height"), 0);
+            if (!(bx <= x && x < bx + bw && by <= y && y < by + bh)) continue;
+            *hit = pid_is_host((pid_t)info_num(w, kCGWindowOwnerPID, 0));
+            break;
+        }
+        if (raw) CFRelease(raw);
+        return true;
+    }
+}
+
+typedef struct { pid_t pid; char *bundle_id; } pid_bundle;
+
+/* The bundle id of the running application with this pid, "" when it has
+   none, or NULL when no application has the pid. */
+OUT_OF_LINE static char *bundle_of_pid(pid_t pid)
+{
+    @autoreleasepool {
+        NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if (!a) return NULL;
+        return app_bundle(a);
+    }
+}
+
+bool cu_list_window_locations(const char *const *bundle_ids, size_t n, cu_window **out, size_t *count,
+                              cu_error *err)
+{
+    @autoreleasepool {
+        CFArrayRef raw;
+        CFIndex i, total;
+        cu_display d[MAX_DISPLAYS];
+        uint32_t nd, k;
+        pid_bundle *cache;
+        size_t ncache = 0, c, j;
+        (void)err;
+        *count = 0;
+        raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                                         kCGNullWindowID);
+        if (!raw) {
+            *out = xmalloc(0);
+            return true;
+        }
+        nd = displays(d);
+        total = CFArrayGetCount(raw);
+        *out = xmalloc((size_t)total * sizeof **out);
+        cache = xmalloc((size_t)total * sizeof *cache);
+        for (i = 0; i < total; i++) {
+            CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
+            pid_t pid = (pid_t)info_num(w, kCGWindowOwnerPID, 0);
+            int64_t bx, by, bw, bh, cx, cy;
+            const char *bid;
+            cu_window *win;
+            bool found;
+            /* Each pid's application is looked up once per call. */
+            for (c = 0; c < ncache && cache[c].pid != pid; c++)
+                ;
+            if (c == ncache) {
+                cache[ncache].pid = pid;
+                cache[ncache].bundle_id = bundle_of_pid(pid);
+                ncache++;
+            }
+            bid = cache[c].bundle_id;
+            if (n > 0) {
+                found = false;
+                for (j = 0; bid && j < n && !found; j++) found = strcmp(bid, bundle_ids[j]) == 0;
+                if (!found) continue;
+            }
+            b = info_get(w, kCGWindowBounds);
+            bx = whole(info_num(b, CFSTR("X"), 0));
+            by = whole(info_num(b, CFSTR("Y"), 0));
+            bw = whole(info_num(b, CFSTR("Width"), 0));
+            bh = whole(info_num(b, CFSTR("Height"), 0));
+            cx = bx + floordiv(bw, 2);
+            cy = by + floordiv(bh, 2);
+            win = &(*out)[(*count)++];
+            win->has_display = nd > 0;
+            win->display_id = nd ? d[0].id : 0;
+            for (k = 0; k < nd; k++) {
+                if (d[k].origin_x <= cx && cx < d[k].origin_x + d[k].width && d[k].origin_y <= cy &&
+                    cy < d[k].origin_y + d[k].height) {
+                    win->display_id = d[k].id;
+                    break;
+                }
+            }
+            win->bundle_id = bid ? xstrdup(bid) : NULL;
+            win->owner_name = text_of_cf(info_get(w, kCGWindowOwnerName), NULL);
+            win->title = text_of_cf(info_get(w, kCGWindowName), NULL);
+            win->x = bx;
+            win->y = by;
+            win->width = bw;
+            win->height = bh;
+            win->number = whole(info_num(w, kCGWindowNumber, 0));
+            win->layer = whole(info_num(w, kCGWindowLayer, 0));
+        }
+        for (c = 0; c < ncache; c++) free(cache[c].bundle_id);
+        free(cache);
+        CFRelease(raw);
+        return true;
+    }
+}
+
+/* One running application, if it has a bundle id. */
+OUT_OF_LINE static bool running_entry(id a, cu_app *out)
+{
+    id bid;
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
+    bid = [a bundleIdentifier];
+    if (bid == nil) return false;
+    out->bundle_id = text_of(bid, NULL);
+    out->localized_name = app_name(a);
+    out->pid = [a processIdentifier];
+    out->is_active = [a isActive] ? true : false;
+    return true;
+}
+
+bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err)
+{
+    @autoreleasepool {
+        size_t cap = 16;
+        (void)err;
+        *count = 0;
+        *out = xmalloc(cap * sizeof **out);
+        pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
+        for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) {
+            if (*count == cap) {
+                cap *= 2;
+                *out = realloc(*out, cap * sizeof **out);
+                if (!*out) abort();
+            }
+            if (running_entry(a, &(*out)[*count])) (*count)++;
+        }
+        return true;
+    }
+}
+
+/* ---- Clipboard and waiting -------------------------------------------------- */
+
+bool cu_read_clipboard(char **text, size_t *len, cu_error *err)
+{
+    @autoreleasepool {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        (void)err;
+        *text = text_of([pb stringForType:NSPasteboardTypeString], len);
+        return true;
+    }
+}
+
+bool cu_write_clipboard(const char *text, size_t len, cu_error *err)
+{
+    @autoreleasepool {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        (void)err;
+        [pb clearContents];
+        [pb setString:ns_of(text, len) forType:NSPasteboardTypeString];
+        return true;
+    }
+}
+
+bool cu_wait(int64_t ms, cu_error *err)
+{
+    @autoreleasepool {
+        sys_sleep((double)(ms > 0 ? ms : 0) / 1000.0);
+        return !stopped(err);
+    }
+}

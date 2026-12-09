@@ -27,16 +27,30 @@ if ! $cc -o "$tmp/probe" "$tmp/probe.c" >/dev/null 2>&1; then
   echo "SKIP: $cc cannot build a host binary" >&2
   exit 77
 fi
+# platform: 10.9 has no git, so the pinned yyjson comes as GitHub's tarball of its commit, cached
+. "$repo/build/msc.sh"
+yy_field() { sed -n "s/^$1=//p" "$repo/components/yyjson/version"; }
+yyjson="${MAVERICKS_SOURCE_CACHE:-${TMPDIR:-/tmp}/cu-source-cache}/yyjson-$(yy_field DIGEST)"
+if ! sh "$SHIPYARD_SCRIPTS/fetch_pinned_source.sh" "$(yy_field REPO)" "$(yy_field DIGEST)" \
+    "$(yy_field SHA256)" "$yyjson" >/dev/null 2>"$tmp/fetch.err"; then
+  echo "FAIL: cannot fetch the yyjson pinned in components/yyjson/version" >&2
+  cat "$tmp/fetch.err" >&2
+  exit 1
+fi
 src="$repo/src"
-if ! $cc -Wall -Werror -fno-objc-arc -DCU_LEGACY_BACKEND -o "$tmp/logic" \
-    "$src/json.c" "$src/py.c" "$src/b64.c" "$src/sys_posix.c" "$src/mac/cu_actions.m" \
-    "$repo/tests/backend/logic_test.c" \
+# spec: 2026-12-09-idiomatic-engine final review item 2: yyjson is third-party code, built without -Werror as CMake builds it
+if ! $cc -I"$yyjson/src" -c -o "$tmp/yyjson.o" "$yyjson/src/yyjson.c"; then
+  echo "FAIL: yyjson does not compile with $cc" >&2
+  exit 1
+fi
+if ! $cc -Wall -Werror -fno-objc-arc -I"$yyjson/src" -o "$tmp/logic" \
+    "$src/mac/backend.m" "$src/core/text.c" "$repo/tests/backend/logic_test.c" "$tmp/yyjson.o" \
     -framework AppKit -framework ApplicationServices -framework Foundation -lm; then
   echo "FAIL: the backend logic test does not compile with $cc" >&2
   exit 1
 fi
 if ! "$tmp/logic" "$repo/tests/backend/logic-expected.json"; then
-  echo "FAIL: the backend's pure helpers differ from cu_actions.py ($cc)" >&2
+  echo "FAIL: the backend's keyboard and scroll rules differ from tests/backend/logic-expected.json ($cc)" >&2
   exit 1
 fi
-echo "PASS: parse_modifiers, _parse_combo, _CHAR_TO_KEY, the scroll direction and amount, and key's repeat match cu_actions.py ($cc)"
+echo "PASS: parse_modifiers, the key combos, the character keys, the scroll amounts and key's repeat match tests/backend/logic-expected.json ($cc)"

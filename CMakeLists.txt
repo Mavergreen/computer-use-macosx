@@ -44,21 +44,22 @@ install(FILES "${CU_YYJSON_SOURCE_DIR}/LICENSE" DESTINATION share/doc/computer-u
 
 add_executable(computer-use-macosx
   src/main.c
-  src/server.c
-  src/json.c
-  src/py.c
-  src/b64.c
+  src/core/apps.c
+  src/core/args.c
+  src/core/batch.c
+  src/core/capture.c
+  src/core/coords.c
+  src/core/core.c
+  src/core/text.c
+  src/core/tools.c
+  src/loop_posix.c
   src/sys_posix.c
   src/sys_files.c
-  src/stdin_loop.c
-  src/mac/cu_actions.m)
+  src/mac/backend.m)
 set_target_properties(computer-use-macosx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(computer-use-macosx PRIVATE -fno-objc-arc -Wall -Werror)
-# spec: 2026-12-09-idiomatic-engine Task 3: src/backend.h is the typed backend of src/core; until
-#       Task 5 moves the engine onto the core, the engine built here keeps src/backend_legacy.h.
-target_compile_definitions(computer-use-macosx PRIVATE CU_LEGACY_BACKEND)
 # spec: the compat guard's strict Objective-C analyzer reads an isKindOfClass: downcast only
-#       from optimized code (src/mac/cu_actions.m's header says how the backend is written for it).
+#       from optimized code (src/mac/backend.m's header says how the backend is written for it).
 target_compile_options(computer-use-macosx PRIVATE -Os)
 target_link_libraries(computer-use-macosx PRIVATE cu_yyjson
   "-framework AppKit" "-framework ApplicationServices" "-framework Foundation")
