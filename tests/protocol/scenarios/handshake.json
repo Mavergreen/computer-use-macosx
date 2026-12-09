@@ -1,0 +1,27 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {
+ "/Applications": ["B.app", "a.app", "x.txt", "Safari.app"],
+ "/Applications/Utilities": null,
+ "~/Applications": ["B.app", "Tool 01.app", "Tool 02.app", "Tool 03.app", "Tool 04.app", "Tool 05.app", "Tool 06.app", "Tool 07.app", "Tool 08.app", "Tool 09.app", "Tool 10.app", "Tool 11.app", "Tool 12.app", "Tool 13.app", "Tool 14.app", "Tool 15.app", "Tool 16.app", "Tool 17.app", "Tool 18.app", "Tool 19.app", "Tool 20.app", "Tool 21.app", "Tool 22.app", "Tool 23.app", "Tool 24.app", "Tool 25.app", "Tool 26.app", "Tool 27.app", "Tool 28.app", "Tool 29.app", "Tool 30.app", "Tool 31.app", "Tool 32.app", "Tool 33.app", "Tool 34.app", "Tool 35.app", "Tool 36.app", "Tool 37.app", "Tool 38.app", "Tool 39.app", "Tool 40.app", "Tool 41.app", "Tool 42.app", "Tool 43.app", "Tool 44.app", "Tool 45.app", "Tool 46.app", "Tool 47.app", "Tool 48.app", "Tool 49.app", "Tool 50.app", "Tool 51.app", "Tool 52.app", "Tool 53.app", "Tool 54.app", "Tool 55.app", "Tool 56.app", "Tool 57.app", "Tool 58.app", "Tool 59.app", "Tool 60.app", "Tool 61.app", "Tool 62.app", "Tool 63.app", "Tool 64.app", "Tool 65.app", "Tool 66.app", "Tool 67.app", "Tool 68.app", "Tool 69.app", "Tool 70.app", "Tool 71.app", "Tool 72.app", "Tool 73.app", "Tool 74.app", "Tool 75.app", "Tool 76.app", "Tool 77.app", "Tool 78.app", "Tool 79.app", "Tool 80.app", "Tool 81.app", "Tool 82.app"]
+},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"\"}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"initialize\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":\"str-id\",\"method\":\"initialize\",\"params\":null}",
+ "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"initialize\",\"params\":{\"protocolVersion\":5}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/list\",\"params\":{}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"ping\",\"params\":{}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"ping\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/list\",\"params\":{}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"prompts/list\"}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":3}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"cursor_position\",\"arguments\":{}}}"
+],
+"exemptions": ["Log file: the free-form \"started\" line is not recorded.", "Process name and Dock identity are not observable here."]
+}

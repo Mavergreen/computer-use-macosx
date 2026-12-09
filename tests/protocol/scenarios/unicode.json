@@ -1,0 +1,36 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {},
+"canned": {
+ "key": [null, {"raise": ["ValueError", "unknown key: u'\\u65e5\\u672c'"]}],
+ "parse_modifiers": [{"raise": ["ValueError", "not a modifier key: u'\\xe9'"]}],
+ "open_application": [{"launched": true, "app": "Caf\u00e9", "activated": true}, {"launched": false, "app": "Caf\u00e9"}, {"launched": true, "app": "\u65e5\u672c", "activated": false, "note": "launched, but not confirmed frontmost within 3.0s; verify focus with a screenshot before typing"}, {"launched": true, "app": "\u65e5\u672c", "activated": false}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"\u65e5\u672c\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"\ud83d\ude00\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"\\ud83d\\ude00\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"\\ud800\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"e\u0301\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+\u65e5\u672c\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"left_click\",\"arguments\":{\"coordinate\":[1,1],\"text\":\"\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"write_clipboard\",\"arguments\":{\"text\":\"h\u00e9llo \u65e5\u672c \ud83d\ude00\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"write_clipboard\",\"arguments\":{\"text\":\"a\\ud800b\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Caf\u00e9\",\"\u65e5\u672c\u8a9e\",\"\ud83d\ude00\"],\"reason\":\"Testing \u00fc.\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Caf\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Caf\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"\u65e5\u672c\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"\u65e5\u672c\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"tools/call\",\"params\":{\"name\":\"switch_display\",\"arguments\":{\"display\":\"\u00c9CRAN\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"t\u00ffpe\",\"arguments\":{\"text\":\"x\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"ping\",\"params\":{}}"
+],
+"exemptions": ["switch_display lowercasing: NSString instead of Python 2.7 Unicode 5.2 tables (the recorded name is reported unlowered).", "Log file: the free-form \"tool error\", \"fatal\" lines and tracebacks are not recorded.", "request_access with apps given as a JSON object is not recorded (Python dict iteration order)."]
+}

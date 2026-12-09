@@ -1,0 +1,25 @@
+{
+"host_bundle": "com.example.Host",
+"env": {},
+"listdir": {},
+"canned": {
+ "hide_host": [{"hidden": true, "bundleId": "com.example.Host"}, {"hidden": true, "bundleId": "com.example.Host"}, {"hidden": false, "reason": "com.example.Host not running"}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ {"idle": 31},
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ {"idle": 29},
+ {"idle": 1},
+ {"idle": 1},
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"duration\":50}}}",
+ {"idle": 29},
+ {"idle": 1},
+ {"idle": 1},
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ {"idle": 31}
+],
+"exemptions": ["Timing jitter: the clock is virtual; real idle unhides land within about a second of the threshold."]
+}
