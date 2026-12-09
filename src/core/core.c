@@ -197,6 +197,8 @@ static yyjson_mut_val *echo(yyjson_mut_doc *doc, yyjson_val *v)
         yyjson_mut_arr_iter ai;
         yyjson_mut_obj_iter oi;
         bool is_arr = yyjson_mut_is_arr(ctn);
+        memset(&ai, 0, sizeof ai);
+        memset(&oi, 0, sizeof oi);
         if (is_arr) yyjson_mut_arr_iter_init(ctn, &ai);
         else yyjson_mut_obj_iter_init(ctn, &oi);
         while (is_arr ? (item = yyjson_mut_arr_iter_next(&ai)) != NULL
