@@ -53,7 +53,11 @@
  "{\"params\":{\"name\":\"scroll\",\"arguments\":{\"coordinate\":[\"5\",6.6],\"scroll_direction\":\"down\",\"scroll_amount\":\"0\"}},\"jsonrpc\":\"2.0\",\"id\":46,\"method\":\"tools/call\"}",
  "{\"params\":{\"name\":\"scroll\",\"arguments\":{\"coordinate\":[\"5\",6.6],\"scroll_direction\":\"down\",\"scroll_amount\":-2.5}},\"jsonrpc\":\"2.0\",\"id\":47,\"method\":\"tools/call\"}",
  "{\"params\":{\"name\":\"left_click_drag\",\"arguments\":{\"coordinate\":[\"50\",60.4],\"start_coordinate\":[1.6,\"2\"]}},\"jsonrpc\":\"2.0\",\"id\":48,\"method\":\"tools/call\"}",
- "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"key\",\"text\":\"a\",\"repeat\":\"2\"},{\"action\":\"wait\",\"duration\":\"0.5\"},{\"action\":\"left_click\",\"coordinate\":[\"7\",8.8]},{\"action\":\"scroll\",\"coordinate\":[1,1],\"scroll_direction\":\"up\",\"scroll_amount\":\"2\"},{\"action\":\"hold_key\",\"text\":\"a\",\"duration\":\"0.25\"}]}},\"jsonrpc\":\"2.0\",\"id\":49,\"method\":\"tools/call\"}"
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"key\",\"text\":\"a\",\"repeat\":\"2\"},{\"action\":\"wait\",\"duration\":\"0.5\"},{\"action\":\"left_click\",\"coordinate\":[\"7\",8.8]},{\"action\":\"scroll\",\"coordinate\":[1,1],\"scroll_direction\":\"up\",\"scroll_amount\":\"2\"},{\"action\":\"hold_key\",\"text\":\"a\",\"duration\":\"0.25\"}]}},\"jsonrpc\":\"2.0\",\"id\":49,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"left_click\",\"arguments\":{\"coordinate\":\"12\"}},\"jsonrpc\":\"2.0\",\"id\":50,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"mouse_move\",\"arguments\":{\"coordinate\":{\"3\":0,\"4\":0}}},\"jsonrpc\":\"2.0\",\"id\":51,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":\"\"}},\"jsonrpc\":\"2.0\",\"id\":52,\"method\":\"tools/call\"}",
+ "{\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":{}}},\"jsonrpc\":\"2.0\",\"id\":53,\"method\":\"tools/call\"}"
 ],
-"exemptions": ["Model clients send numbers as strings and floats; each succeeds as in 20261202.1 (Review Focus 1)."]
+"exemptions": ["Model clients send numbers as strings and floats; each succeeds as in 20261202.1 (Review Focus 1). So do the other spellings 20261202.1 accepted: a coordinate as a two-character string or a two-key object, and an empty string or object of actions."]
 }

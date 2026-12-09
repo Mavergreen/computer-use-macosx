@@ -28,7 +28,9 @@ void core_handle_line(const char *line, size_t len);
 /* When the host should reappear if no request comes first, in seconds since
    the epoch (sys_now's clock), or 0 when nothing is waiting. */
 double core_idle_deadline(void);
-/* The deadline passed: unhide the host. */
+/* Unhides the host once sys_now() is past the deadline; before that, does
+   nothing, so a loop may call it early or often. If the unhide fails, the
+   deadline is 0 until the next tools/call, and shutdown tries again. */
 void core_idle_fire(void);
 /* The session is ending: unhide the host if the core hid it. */
 void core_shutdown(void);

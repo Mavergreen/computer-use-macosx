@@ -1,8 +1,10 @@
 #ifndef CU_CORE_TOOLS_H
 #define CU_CORE_TOOLS_H
 
-/* Inside the core: the tool table (tools.c), the installed-app list
-   (apps.c) and the session state they share with core.c. */
+/* Inside the core: the tool table and the simple tools (tools.c), the
+   tools that take screen coordinates (coords.c), the captures (capture.c),
+   the batch (batch.c), the installed-app list (apps.c), and the session
+   state they share with core.c. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -10,16 +12,30 @@
 
 #include "yyjson.h"
 
+#include "args.h"
 #include "error.h"
+
+/* The last full screenshot, which coordinates in requests refer to. */
+typedef struct {
+    int64_t width, height;                  /* of the image */
+    uint32_t display_id;
+    int64_t origin_x, origin_y;             /* of the display, in points */
+    int64_t display_width, display_height;  /* of the display */
+} shot_frame;
 
 /* What the session remembers between requests. */
 typedef struct {
     double idle_unhide;         /* seconds without a request before the host reappears */
     double last_activity;       /* sys_now() at the last tools/call */
     bool we_hid;                /* the core hid the host and has not unhidden it */
+    bool idle_failed;           /* the idle unhide failed; shutdown tries again */
     bool mouse_held;            /* left_mouse_down left the button down */
     bool has_display;           /* switch_display chose a display */
     uint32_t display;           /* ... this one */
+    bool has_shot;              /* a screenshot was taken */
+    shot_frame shot;            /* ... and this was its frame */
+    bool has_shot_display;      /* a screenshot named its display in a note */
+    uint32_t shot_display;      /* ... this one */
 } core_session;
 
 extern core_session g_session;
@@ -50,6 +66,62 @@ typedef struct {
     const char *description;    /* UTF-8 */
     const char *schema;         /* the inputSchema, as JSON */
 } tool_def;
+
+/* An image item: base64 JPEG data. */
+void out_image(tool_out *out, const char *base64);
+
+/* ---- The host terminal (tools.c) -------------------------------------------
+   The terminal hosting the client session must never receive the model's
+   input. Each guard returns false with err set when the backend fails, and
+   sets *blocked, with an isError item in out, when the input must not go
+   ahead. */
+
+/* The host has keyboard focus. */
+bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err);
+/* The host's window is at the point, in global points. action names the
+   input for the message ("Click"). */
+bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err);
+/* Hides the host. *appeared, if wanted: it was on screen and this call hid
+   it. */
+bool host_hide(bool *appeared, cu_error *err);
+/* The host's name for people, or its bundle id; malloc'd. */
+bool host_name(char **name, cu_error *err);
+/* The focus check, then the hide: what every input tool does first. */
+bool host_guard_input(tool_out *out, bool *blocked, cu_error *err);
+/* left_mouse_down left the button held: release it before a click or drag. */
+bool release_held_button(cu_error *err);
+
+/* Before a backend call or after a sleep: false, with err set, once a stop
+   signal has arrived (sys_stopping). The tool then fails at once, and the
+   core writes no reply for it; core_shutdown unhides the host. */
+bool still_going(cu_error *err);
+
+/* ---- Coordinates (coords.c) ------------------------------------------------ */
+
+/* A point in the last screenshot's pixels, as a point on screen: scaled to
+   the display and rounded half away from zero, then moved by the display's
+   origin. With no screenshot yet, the numbers are already screen points.
+   False when the point is not finite or lies beyond 64-bit integers. */
+bool to_screen(double x, double y, double *sx, double *sy);
+/* Reads a coordinate argument, [x, y] in the last screenshot's pixels, and
+   maps it to the screen. Two numbers may also come as a two-character
+   string ("12" is [1, 2]) or a two-key object, read in order. */
+arg_result arg_screen_point(yyjson_val *args, const char *name, double *sx, double *sy, cu_error *err);
+
+/* ---- The tools that are not in tools.c ------------------------------------- */
+
+bool t_left_click(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_right_click(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_middle_click(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_double_click(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_triple_click(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_scroll(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_left_click_drag(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_mouse_move(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_cursor_position(yyjson_val *args, tool_out *out, cu_error *err);
+bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err);      /* capture.c */
+bool t_zoom(yyjson_val *args, tool_out *out, cu_error *err);            /* capture.c */
+bool t_computer_batch(yyjson_val *args, tool_out *out, cu_error *err);  /* batch.c */
 
 /* Builds the tools/list reply's tools, with the installed apps. */
 void tools_init(void);

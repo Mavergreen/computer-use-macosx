@@ -1,7 +1,7 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"method not found: m\u00e9thode\"}}", "mentions": ["m\u00e9thode"]},
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"method not found: m\u00e9thode\"}}",
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}"
 ],
 "calls": [],

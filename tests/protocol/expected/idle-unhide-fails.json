@@ -1,0 +1,33 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}"
+],
+"calls": [
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["type_text", {"per_char_delay": 0.0, "text": "a"}],
+["idle", {"seconds": 31}],
+["unhide_host", {"bundle_id": null}],
+["unhide_host", {"bundle_id": null}]
+],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}"
+],
+"calls": [
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["type_text", {"per_char_delay": 0.0, "text": "a"}],
+["idle", {"seconds": 31}],
+["unhide_host", {"bundle_id": null}],
+["unhide_host", {"bundle_id": null}]
+],
+"exit": 1
+}
+}

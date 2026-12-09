@@ -4,8 +4,7 @@
 "listdir": {},
 "canned": {
  "parse_modifiers": [{"raise": ["ValueError", "not a modifier key: u'hyper'"]}],
- "key": [{"raise": ["ValueError", "unknown key: u'hyperkey'"]}, {"raise": ["ValueError", "empty combo"]}],
- "scroll_directional": [{"raise": ["ValueError", "scroll direction must be up/down/left/right, got u'diagonal'"]}]
+ "key": [{"raise": ["ValueError", "unknown key: u'hyperkey'"]}, {"raise": ["ValueError", "empty combo"]}]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",

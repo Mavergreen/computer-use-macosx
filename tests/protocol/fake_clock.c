@@ -14,4 +14,6 @@ void sys_sleep(double seconds)
     fake_advance(seconds);
 }
 
+bool sys_stopping(void) { return false; }   /* a replay has no signals */
+
 void sys_log(const char *fmt, ...) { (void)fmt; }

@@ -48,7 +48,11 @@
 "{\"jsonrpc\":\"2.0\",\"id\":46,\"result\":{\"content\":[{\"text\":\"Scrolled.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":47,\"result\":{\"content\":[{\"text\":\"Scrolled.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":48,\"result\":{\"content\":[{\"text\":\"Dragged.\",\"type\":\"text\"}],\"isError\":false}}",
-"{\"jsonrpc\":\"2.0\",\"id\":49,\"result\":{\"content\":[{\"text\":\"action 0 (key): Key pressed.\\naction 1 (wait): Waited 0.5s.\\naction 2 (left_click): Clicked.\\naction 3 (scroll): Scrolled.\\naction 4 (hold_key): Key held.\\nBatch finished: 5 of 5 action(s) completed.\",\"type\":\"text\"}],\"isError\":false}}"
+"{\"jsonrpc\":\"2.0\",\"id\":49,\"result\":{\"content\":[{\"text\":\"action 0 (key): Key pressed.\\naction 1 (wait): Waited 0.5s.\\naction 2 (left_click): Clicked.\\naction 3 (scroll): Scrolled.\\naction 4 (hold_key): Key held.\\nBatch finished: 5 of 5 action(s) completed.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":50,\"result\":{\"content\":[{\"text\":\"Clicked.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":51,\"result\":{\"content\":[{\"text\":\"Moved.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":52,\"result\":{\"content\":[{\"text\":\"Batch finished: 0 of 0 action(s) completed.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":53,\"result\":{\"content\":[{\"text\":\"Batch finished: 0 of 0 action(s) completed.\",\"type\":\"text\"}],\"isError\":false}}"
 ],
 "calls": [
 ["key", {"combo": "a", "repeat": 3}],
@@ -113,8 +117,10 @@
 ["sleep", {"seconds": 0.2}],
 ["scroll_directional", {"amount": 2, "direction": "up", "x": 1, "y": 1}],
 ["sleep", {"seconds": 0.2}],
-["hold_key", {"combo": "a", "duration": 0.25}]
+["hold_key", {"combo": "a", "duration": 0.25}],
+["parse_modifiers", {"text": ""}],
+["left_click", {"flags": 0, "x": 1, "y": 2}],
+["mouse_move", {"x": 3, "y": 4}]
 ],
-"exit": 0,
-"before_task4": {"calls": 32, "stdout": 33}
+"exit": 0
 }

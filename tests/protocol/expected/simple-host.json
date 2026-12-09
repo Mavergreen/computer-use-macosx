@@ -1,10 +1,10 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"\\\"com.example.Host\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["com.example.Host"]},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"\\\"5\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["5"]},
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"\\\"com.example.Host\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"\\\"5\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}",
 {"line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"RuntimeError: no name\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["hold_key", "no name"]},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"\\\"Terminal\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["Terminal"]},
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"\\\"Terminal\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
@@ -20,10 +20,10 @@
 "{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":{\"content\":[{\"text\":\"Typed 1 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":{\"content\":[{\"text\":\"Pressing the mouse button at these coordinates would land on \\\"Terminal\\\", which is not in the allowed applications \u2014 it is the terminal hosting this client session, auto-hidden in screenshots but still on screen at that location. To interact with what the screenshot shows there, bring the target application forward with open_application, take a fresh screenshot, and retry.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["Terminal"]},
+"{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":{\"content\":[{\"text\":\"Pressing the mouse button at these coordinates would land on \\\"Terminal\\\", which is not in the allowed applications \u2014 it is the terminal hosting this client session, auto-hidden in screenshots but still on screen at that location. To interact with what the screenshot shows there, bring the target application forward with open_application, take a fresh screenshot, and retry.\",\"type\":\"text\"}],\"isError\":true}}",
 {"line": "{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":{\"content\":[{\"text\":\"RuntimeError: z-order\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["left_mouse_down", "z-order"]},
 "{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":{\"content\":[{\"text\":\"Mouse button pressed.\",\"type\":\"text\"}],\"isError\":false}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":{\"content\":[{\"text\":\"The left mouse button is already held. Call left_mouse_up to release it first.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["left_mouse_up"]},
+"{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":{\"content\":[{\"text\":\"The left mouse button is already held. Call left_mouse_up to release it first.\",\"type\":\"text\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":{\"content\":[{\"text\":\"Mouse button released.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":{\"content\":[{\"text\":\"Waited 50s.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":27,\"result\":{\"content\":[{\"text\":\"Clipboard written.\",\"type\":\"text\"}],\"isError\":false}}",
@@ -133,6 +133,5 @@
 ["idle", {"seconds": 3}],
 ["unhide_host", {"bundle_id": null}]
 ],
-"exit": 0,
-"before_task4": {"calls": 2, "stdout": 2}
+"exit": 0
 }

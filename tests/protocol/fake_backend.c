@@ -498,6 +498,8 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     return true;
 }
 
+static FILE *g_stream;   /* where each call is also written, as it is made */
+
 yyjson_mut_doc *fake_calls_doc(void) { return g_doc; }
 yyjson_mut_val *fake_calls(void) { return g_calls; }
 
@@ -507,7 +509,19 @@ void fake_append_call(const char *name, yyjson_mut_val *params)
     yyjson_mut_arr_add_strcpy(g_doc, call, name);
     yyjson_mut_arr_append(call, params);
     yyjson_mut_arr_append(g_calls, call);
+    if (g_stream) {
+        size_t n;
+        char *text = yyjson_mut_val_write(call, YYJSON_WRITE_ALLOW_INF_AND_NAN | YYJSON_WRITE_ALLOW_INVALID_UNICODE, &n);
+        if (text) {
+            fwrite(text, 1, n, g_stream);
+            fputc('\n', g_stream);
+            fflush(g_stream);
+            free(text);
+        }
+    }
 }
+
+void fake_stream_calls(FILE *f) { g_stream = f; }
 
 void fake_advance(double seconds) { g_clock += seconds; }
 double fake_now(void) { return g_clock; }

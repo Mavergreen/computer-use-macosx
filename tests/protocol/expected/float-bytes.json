@@ -1,7 +1,7 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":\"s\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hold_key: duration must be a number, not \\\"\u00c3\u00a9\\\"\"}],\"isError\":true}}", "mentions": ["duration"]},
+"{\"jsonrpc\":\"2.0\",\"id\":\"s\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hold_key: duration must be a number, not \\\"\u00c3\u00a9\\\"\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}"
 ],
 "calls": [],

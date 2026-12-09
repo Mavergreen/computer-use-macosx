@@ -1,14 +1,58 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"UnicodeEncodeError: 'ascii' codec can't encode character u'\\\\u2014' in position 94: ordinal not in range(128)\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"TypeError: 'int' object is not iterable\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"text\":\"TypeError: unhashable type: 'list'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"text\":\"action 0 (5): error - not a batchable action\\nBatch stopped: 0 of 1 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"text\":\"action 0 (type): Typed 1 grapheme(s).\\naction 1 (hold_key): error - ValueError: could not convert string to float: \u00e9\\nBatch stopped: 1 of 2 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["hold_key"]},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"text\":\"action 0 (cursor_position): {\\\"y\\\": 0, \\\"x\\\": 0, \\\"coordinateSpace\\\": \\\"logical_points\\\"}\\naction 1 (screenshot): ok\\naction 2 (zoom): error - not a batchable action\\nBatch stopped: 2 of 3 action(s) completed.\",\"type\":\"text\"},{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":true}}", "mentions": ["zoom"]}
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"UnicodeEncodeError: 'ascii' codec can't encode character u'\\\\u2014' in position 94: ordinal not in range(128)\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["left_click", "Terminal"]},
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["computer_batch", "actions"]},
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["computer_batch", "actions"]},
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"TypeError: 'int' object is not iterable\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["computer_batch", "actions"]},
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"text\":\"TypeError: unhashable type: 'list'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["[1]", "not a batchable action"]},
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"text\":\"action 0 (5): error - not a batchable action\\nBatch stopped: 0 of 1 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}",
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"text\":\"action 0 (type): Typed 1 grapheme(s).\\naction 1 (hold_key): error - ValueError: could not convert string to float: \u00e9\\nBatch stopped: 1 of 2 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["hold_key", "duration"]},
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"text\":\"action 0 (cursor_position): {\\\"y\\\": 0, \\\"x\\\": 0, \\\"coordinateSpace\\\": \\\"logical_points\\\"}\\naction 1 (screenshot): ok\\naction 2 (zoom): error - not a batchable action\\nBatch stopped: 2 of 3 action(s) completed.\",\"type\":\"text\"},{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"action 0 (screenshot): ok\\naction 1 (hold_key): error - hold_key: duration must be a number, not \\\"\u00c3\u00a9\\\"\\nBatch stopped: 1 of 2 action(s) completed.\"},{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":true}}"
+],
+"calls": [
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["type_text", {"per_char_delay": 0.0, "text": "a"}],
+["sleep", {"seconds": 0.2}],
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["host_window_at_point", {"x": 1, "y": 1}],
+["host_display_name", {}],
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["type_text", {"per_char_delay": 0.0, "text": "a"}],
+["sleep", {"seconds": 0.2}],
+["cursor_position", {}],
+["sleep", {"seconds": 0.2}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["sleep", {"seconds": 0.2}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_host", {"bundle_id": null}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["sleep", {"seconds": 0.2}],
+["unhide_host", {"bundle_id": null}]
+],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"UnicodeEncodeError: 'ascii' codec can't encode character u'\\\\u2014' in position 94: ordinal not in range(128)\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"AttributeError: 'unicode' object has no attribute 'get'\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"TypeError: 'int' object is not iterable\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"text\":\"TypeError: unhashable type: 'list'\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"text\":\"action 0 (5): error - not a batchable action\\nBatch stopped: 0 of 1 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"text\":\"action 0 (type): Typed 1 grapheme(s).\\naction 1 (hold_key): error - ValueError: could not convert string to float: \u00e9\\nBatch stopped: 1 of 2 action(s) completed.\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"text\":\"action 0 (cursor_position): {\\\"y\\\": 0, \\\"x\\\": 0, \\\"coordinateSpace\\\": \\\"logical_points\\\"}\\naction 1 (screenshot): ok\\naction 2 (zoom): error - not a batchable action\\nBatch stopped: 2 of 3 action(s) completed.\",\"type\":\"text\"},{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":true}}"
 ],
 "calls": [
 ["frontmost_bundle", {}],
@@ -46,6 +90,6 @@
 ["hide_host", {"bundle_id": null}],
 ["unhide_host", {"bundle_id": null}]
 ],
-"exit": 1,
-"before_task4": {"calls": 0, "stdout": 1}
+"exit": 1
+}
 }

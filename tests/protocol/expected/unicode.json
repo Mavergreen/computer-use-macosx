@@ -9,18 +9,18 @@
 "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"text\":\"Typed 2 grapheme(s).\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"text\":\"Key pressed.\",\"type\":\"text\"}],\"isError\":false}}",
 {"line": "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"text\":\"ValueError: unknown key: u'\\\\u65e5\\\\u672c'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["key"]},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"text\":\"ValueError: not a modifier key: u'\\\\xe9'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": []},
+{"line": "{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"text\":\"ValueError: not a modifier key: u'\\\\xe9'\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["left_click", "not a modifier key"]},
 "{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{\"content\":[{\"text\":\"Clipboard written.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{\"content\":[{\"text\":\"h\u00e9llo \u65e5\u672c \ud83d\ude00\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":{\"content\":[{\"text\":\"Clipboard written.\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":14,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"a\ufffdb\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":{\"content\":[{\"text\":\"{\\\"note\\\": \\\"Mavericks port: no per-app enforcement; all apps auto-granted.\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"Caf\\\\u00e9\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"\\\\u65e5\\\\u672c\\\\u8a9e\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"\\\\ud83d\\\\ude00\\\"}], \\\"screenshotFiltering\\\": \\\"none\\\", \\\"denied\\\": []}\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":16,\"result\":{\"content\":[{\"text\":\"Opened \\\"Caf\u00e9\\\".\",\"type\":\"text\"}],\"isError\":false}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":{\"content\":[{\"text\":\"Could not open \\\"Caf\u00e9\\\". Check the name or bundle id \u2014 installed apps are listed in the request_access schema.\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["Caf\u00e9"]},
+"{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":{\"content\":[{\"text\":\"Could not open \\\"Caf\u00e9\\\". Check the name or bundle id \u2014 installed apps are listed in the request_access schema.\",\"type\":\"text\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":{\"content\":[{\"text\":\"Opened \\\"\u65e5\u672c\\\". launched, but not confirmed frontmost within 3.0s; verify focus with a screenshot before typing\",\"type\":\"text\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":{\"content\":[{\"text\":\"Opened \\\"\u65e5\u672c\\\". Not yet confirmed frontmost; verify with a screenshot before typing.\",\"type\":\"text\"}],\"isError\":false}}",
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":{\"content\":[{\"text\":\"No monitor named \\\"\u00c9CRAN\\\". Attached monitors: \\\"display 69731906\\\".\",\"type\":\"text\"}],\"isError\":true}}", "mentions": ["display", "\u00c9CRAN"]},
-{"line": "{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"unknown tool: t\u00ffpe\"}],\"isError\":true}}", "mentions": ["t\u00ffpe"]},
+"{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":{\"content\":[{\"text\":\"No monitor named \\\"\u00c9CRAN\\\". Attached monitors: \\\"display 69731906\\\".\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"unknown tool: t\u00ffpe\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":{}}"
 ],
 "calls": [
@@ -44,7 +44,6 @@
 ["list_displays", {}]
 ],
 "exit": 0,
-"before_task4": {"calls": 8, "stdout": 9},
 "recorded": {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",

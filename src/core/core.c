@@ -1,5 +1,6 @@
 /* The MCP server's framing, dispatch and replies. */
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -215,15 +216,72 @@ static yyjson_mut_val *echo(yyjson_mut_doc *doc, yyjson_val *v)
     return copy;
 }
 
-/* The reply in doc, as one line. If it cannot be written (text from the
-   backend that is not UTF-8), the request gets an internal error instead,
-   and if even that fails, nothing. */
+/* A string in doc that is not UTF-8 (text from the backend: the core reads
+   only valid UTF-8, and cuts text only at character boundaries) is made
+   valid by utf8_clean, so the reply still goes out. */
+static void clean_string(yyjson_mut_doc *doc, yyjson_mut_val *v)
+{
+    text t = { NULL, 0, 0 };
+    yyjson_mut_val *copy;
+    if (!yyjson_mut_is_str(v) || utf8_valid(yyjson_mut_get_str(v), yyjson_mut_get_len(v))) return;
+    utf8_clean(&t, yyjson_mut_get_str(v), yyjson_mut_get_len(v));
+    copy = yyjson_mut_strncpy(doc, t.s, t.n);
+    if (copy) yyjson_mut_set_strn(v, yyjson_mut_get_str(copy), yyjson_mut_get_len(copy));
+    free(t.s);
+}
+
+static void clean_strings(yyjson_mut_doc *doc)
+{
+    yyjson_mut_val **stack = NULL, *v, *k;
+    size_t n = 0, cap = 0;
+    yyjson_mut_arr_iter ai;
+    yyjson_mut_obj_iter oi;
+#define PUSH(x)                                                   \
+    do {                                                          \
+        if (n == cap) {                                           \
+            cap = cap ? cap * 2 : 16;                             \
+            stack = realloc(stack, cap * sizeof *stack);          \
+            if (!stack) abort();                                  \
+        }                                                         \
+        stack[n++] = (x);                                         \
+    } while (0)
+    if (yyjson_mut_doc_get_root(doc)) PUSH(yyjson_mut_doc_get_root(doc));
+    while (n) {
+        v = stack[--n];
+        if (yyjson_mut_is_arr(v)) {
+            yyjson_mut_arr_iter_init(v, &ai);
+            while ((k = yyjson_mut_arr_iter_next(&ai)) != NULL) PUSH(k);
+        } else if (yyjson_mut_is_obj(v)) {
+            yyjson_mut_obj_iter_init(v, &oi);
+            while ((k = yyjson_mut_obj_iter_next(&oi)) != NULL) {
+                clean_string(doc, k);
+                PUSH(yyjson_mut_obj_iter_get_val(k));
+            }
+        } else {
+            clean_string(doc, v);
+        }
+    }
+#undef PUSH
+    free(stack);
+}
+
+/* The reply in doc, as one line, unless the request was abandoned (sys.h's
+   sys_stopping). Text that is not UTF-8 is cleaned first (clean_strings).
+   If the reply still cannot be written, which only running out of memory
+   can cause, the request gets an internal error instead, and if even that
+   fails, nothing. */
 static void send(yyjson_mut_doc *doc, yyjson_val *id)
 {
     size_t n = 0;
-    char *text = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
+    char *text;
     yyjson_mut_doc *fallback;
     yyjson_mut_val *msg, *error;
+    if (sys_stopping()) return;
+    text = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
+    if (!text) {
+        clean_strings(doc);
+        text = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
+    }
     if (!text && (fallback = yyjson_mut_doc_new(NULL)) != NULL) {
         msg = yyjson_mut_obj(fallback);
         yyjson_mut_doc_set_root(fallback, msg);
@@ -231,7 +289,7 @@ static void send(yyjson_mut_doc *doc, yyjson_val *id)
         yyjson_mut_obj_add_val(fallback, msg, "id", id ? echo(fallback, id) : yyjson_mut_null(fallback));
         error = yyjson_mut_obj_add_obj(fallback, msg, "error");
         yyjson_mut_obj_add_int(fallback, error, "code", -32603);
-        yyjson_mut_obj_add_str(fallback, error, "message", "internal error: the reply was not valid UTF-8");
+        yyjson_mut_obj_add_str(fallback, error, "message", "internal error: the reply could not be written");
         text = yyjson_mut_write(fallback, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
         yyjson_mut_doc_free(fallback);
     }
@@ -306,6 +364,7 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
     if (args && !value_truthy(args)) args = NULL;
     if (yyjson_is_str(name)) tool = tools_find(yyjson_get_str(name), yyjson_get_len(name));
     g_session.last_activity = sys_now();
+    g_session.idle_failed = false;
     err.text[0] = 0;
     if (!tool) {
         char *s = name && value_truthy(name) ? shown(name) : NULL;
@@ -313,7 +372,7 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
         free(s);
     } else if (args && !yyjson_is_obj(args) && tools_takes_args(tool)) {
         out_error(&out, "%s: arguments must be an object", tool->name);
-    } else if (!tool->run(yyjson_is_obj(args) ? args : NULL, &out, &err)) {
+    } else if (!still_going(&err) || !tool->run(yyjson_is_obj(args) ? args : NULL, &out, &err)) {
         /* What the tool did before it failed is not shown. */
         yyjson_mut_arr_clear(out.content);
         out_error(&out, "%s: %s", tool->name, err.text);
@@ -388,15 +447,24 @@ void core_handle_line(const char *line, size_t len)
 
 double core_idle_deadline(void)
 {
-    return g_session.we_hid ? g_session.last_activity + g_session.idle_unhide : 0;
+    double deadline;
+    if (!g_session.we_hid || g_session.idle_failed) return 0;
+    deadline = g_session.last_activity + g_session.idle_unhide;
+    return isfinite(deadline) ? deadline : 0;
 }
 
 void core_idle_fire(void)
 {
     cu_error err;
-    if (!g_session.we_hid) return;
-    if (!cu_unhide_host(&err)) sys_log("idle unhide failed: %s", err.text);
-    g_session.we_hid = false;
+    if (!g_session.we_hid || g_session.idle_failed) return;
+    if (!(sys_now() - g_session.last_activity > g_session.idle_unhide)) return;
+    if (cu_unhide_host(&err)) {
+        g_session.we_hid = false;
+    } else {
+        /* Left for shutdown to try again, so the loop does not spin. */
+        sys_log("idle unhide failed: %s", err.text);
+        g_session.idle_failed = true;
+    }
 }
 
 void core_shutdown(void)

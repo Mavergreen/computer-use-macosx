@@ -1,5 +1,5 @@
-/* The tools: their descriptions and schemas for tools/list, and the ones
-   that need no screen coordinates. Task 4 brings the rest. */
+/* The tools: their descriptions and schemas for tools/list, the host
+   guards, and the tools that need no screen coordinates. */
 
 #include <math.h>
 #include <stdarg.h>
@@ -110,6 +110,15 @@ void out_text_n(tool_out *out, const char *s, size_t n)
 
 void out_text(tool_out *out, const char *s) { out_text_n(out, s, strlen(s)); }
 
+void out_image(tool_out *out, const char *base64)
+{
+    yyjson_mut_val *item = yyjson_mut_obj(out->doc);
+    yyjson_mut_obj_add_str(out->doc, item, "type", "image");
+    yyjson_mut_obj_add_strcpy(out->doc, item, "data", base64);
+    yyjson_mut_obj_add_str(out->doc, item, "mimeType", "image/jpeg");
+    yyjson_mut_arr_append(out->content, item);
+}
+
 void out_error_n(tool_out *out, const char *s, size_t n)
 {
     out_text_n(out, s, n);
@@ -128,9 +137,8 @@ void out_error(tool_out *out, const char *fmt, ...)
 }
 
 /* ---- The host terminal -----------------------------------------------------
-   The terminal hosting the client session must never receive the model's
-   input. The core hides it before acting, and refuses to act when it is in
-   front or under the pointer. */
+   The core hides it before acting, and refuses to act when it is in front
+   or under the pointer (tools.h). */
 
 static const char *host(void)
 {
@@ -138,8 +146,7 @@ static const char *host(void)
     return h && *h ? h : NULL;
 }
 
-/* The host's name for people, or its bundle id. */
-static bool host_name(char **name, cu_error *err)
+bool host_name(char **name, cu_error *err)
 {
     if (!cu_host_display_name(name, err)) return false;
     if (!**name) {
@@ -151,11 +158,18 @@ static bool host_name(char **name, cu_error *err)
     return true;
 }
 
-/* Refuses, as an isError result, when the host has keyboard focus. */
-static bool focus_blocked(tool_out *out, bool *blocked, cu_error *err)
+bool still_going(cu_error *err)
+{
+    if (!sys_stopping()) return true;
+    cu_error_set(err, "a stop signal arrived");
+    return false;
+}
+
+bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err)
 {
     char *front, *name;
     *blocked = false;
+    if (!still_going(err)) return false;
     if (!host()) return true;
     if (!cu_frontmost_bundle(&front, err)) return false;
     *blocked = strcmp(front, host()) == 0;
@@ -170,11 +184,11 @@ static bool focus_blocked(tool_out *out, bool *blocked, cu_error *err)
     return true;
 }
 
-/* Refuses, as an isError result, when the host's window is at the point. */
-static bool point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
+bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
 {
     char *name;
     *blocked = false;
+    if (!still_going(err)) return false;
     if (!host()) return true;
     if (!cu_host_window_at_point(x, y, blocked, err)) return false;
     if (!*blocked) return true;
@@ -188,8 +202,7 @@ static bool point_blocked(const char *action, double x, double y, tool_out *out,
     return true;
 }
 
-/* Hides the host. *appeared: it was on screen and this call hid it. */
-static bool hide_host(bool *appeared, cu_error *err)
+bool host_hide(bool *appeared, cu_error *err)
 {
     const char *ids[1];
     cu_window *wins;
@@ -197,6 +210,7 @@ static bool hide_host(bool *appeared, cu_error *err)
     bool visible = false, hidden;
     cu_error ignored;
     if (appeared) *appeared = false;
+    if (!still_going(err)) return false;
     if (!host()) return true;
     ids[0] = host();
     if (cu_list_window_locations(ids, 1, &wins, &n, &ignored)) {
@@ -210,19 +224,26 @@ static bool hide_host(bool *appeared, cu_error *err)
     } else {
         visible = true;   /* hiding twice is harmless */
     }
-    if (!cu_hide_host(&hidden, err)) return false;
+    if (!still_going(err) || !cu_hide_host(&hidden, err)) return false;
     if (hidden) g_session.we_hid = true;
     if (visible) sys_sleep(0.15);   /* let the window server redraw without it */
     if (appeared) *appeared = visible && hidden;
-    return true;
+    return still_going(err);
 }
 
-/* The focus check, then the hide: what every keyboard tool does first. */
-static bool before_input(tool_out *out, bool *blocked, cu_error *err)
+bool host_guard_input(tool_out *out, bool *blocked, cu_error *err)
 {
-    if (!focus_blocked(out, blocked, err)) return false;
+    if (!host_focus_blocked(out, blocked, err)) return false;
     if (*blocked) return true;
-    return hide_host(NULL, err);
+    return host_hide(NULL, err);
+}
+
+bool release_held_button(cu_error *err)
+{
+    if (!g_session.mouse_held) return true;
+    if (!still_going(err) || !cu_left_mouse_up(err)) return false;
+    g_session.mouse_held = false;
+    return true;
 }
 
 /* ---- The tools ------------------------------------------------------------ */
@@ -308,7 +329,7 @@ static bool t_type(yyjson_val *args, tool_out *out, cu_error *err)
     } else {
         return false;
     }
-    ok = before_input(out, &blocked, err) && (blocked || cu_type_text(t.s, t.n, err));
+    ok = host_guard_input(out, &blocked, err) && (blocked || cu_type_text(t.s, t.n, err));
     free(t.s);
     if (!ok) return false;
     if (blocked) return true;
@@ -335,7 +356,7 @@ static bool t_key(yyjson_val *args, tool_out *out, cu_error *err)
         return false;
     }
     if (repeat < -2147483647) repeat = -2147483647;   /* anything below 1 presses once */
-    ok = before_input(out, &blocked, err) && (blocked || cu_key(combo, n, (int)repeat, err));
+    ok = host_guard_input(out, &blocked, err) && (blocked || cu_key(combo, n, (int)repeat, err));
     free(combo);
     if (!ok) return false;
     if (!blocked) out_text(out, "Key pressed.");
@@ -352,7 +373,7 @@ static bool t_hold_key(yyjson_val *args, tool_out *out, cu_error *err)
     if (arg_text(args, "text", &combo, &n, err) != ARG_OK) return false;
     seconds = seconds > 0 ? seconds : 0;      /* and NaN is 0 */
     seconds = seconds < 100 ? seconds : 100;
-    ok = before_input(out, &blocked, err) && (blocked || cu_hold_key(combo, n, seconds, err));
+    ok = host_guard_input(out, &blocked, err) && (blocked || cu_hold_key(combo, n, seconds, err));
     free(combo);
     if (!ok) return false;
     if (!blocked) out_text(out, "Key held.");
@@ -571,15 +592,15 @@ static bool t_left_mouse_down(yyjson_val *args, tool_out *out, cu_error *err)
     cu_point p;
     bool blocked;
     (void)args;
-    if (!focus_blocked(out, &blocked, err)) return false;
+    if (!host_focus_blocked(out, &blocked, err)) return false;
     if (blocked) return true;
     if (g_session.mouse_held) {
         out_error(out, "The left mouse button is already held. Call left_mouse_up to release it first.");
         return true;
     }
-    if (!hide_host(NULL, err)) return false;
+    if (!host_hide(NULL, err)) return false;
     if (!cu_cursor_position(&p, err)) return false;
-    if (!point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
+    if (!host_point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
     if (blocked) return true;
     if (!cu_left_mouse_down(err)) return false;
     g_session.mouse_held = true;
@@ -596,29 +617,6 @@ static bool t_left_mouse_up(yyjson_val *args, tool_out *out, cu_error *err)
     out_text(out, "Mouse button released.");
     return true;
 }
-
-/* Task 4 brings the tools that take screen coordinates, the captures and
-   the batch. */
-static bool not_yet(yyjson_val *args, tool_out *out, cu_error *err)
-{
-    (void)args;
-    (void)out;
-    cu_error_set(err, "this tool is not available yet");
-    return false;
-}
-
-#define t_screenshot not_yet
-#define t_zoom not_yet
-#define t_left_click not_yet
-#define t_double_click not_yet
-#define t_triple_click not_yet
-#define t_right_click not_yet
-#define t_middle_click not_yet
-#define t_scroll not_yet
-#define t_left_click_drag not_yet
-#define t_mouse_move not_yet
-#define t_cursor_position not_yet
-#define t_computer_batch not_yet
 
 /* ---- The table ------------------------------------------------------------ */
 

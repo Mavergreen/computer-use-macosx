@@ -22,6 +22,8 @@ yyjson_mut_doc *fake_calls_doc(void);
 yyjson_mut_val *fake_calls(void);
 /* Log a call; params is an object made in fake_calls_doc. */
 void fake_append_call(const char *name, yyjson_mut_val *params);
+/* Also write each call to f, one JSON array per line, as it is made. */
+void fake_stream_calls(FILE *f);
 void fake_advance(double seconds);
 double fake_now(void);
 

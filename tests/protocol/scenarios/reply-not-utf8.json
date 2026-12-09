@@ -1,0 +1,16 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {},
+"canned": {
+ "read_clipboard": ["a\udc80b", "\ud83d!\u00e9\udfff\u20ac"]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}"
+],
+"exemptions": ["Text from the desktop that is not UTF-8 (here lone surrogates on the clipboard) is written with U+FFFD in place of each bad sequence, where Python wrote the lone surrogates themselves; the request still succeeds."]
+}

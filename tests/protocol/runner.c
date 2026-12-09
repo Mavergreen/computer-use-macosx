@@ -3,6 +3,7 @@
    runner --check-stdout EXPECTED FILE [STATUS]
    runner --check-calls EXPECTED FILE
    runner --self-test-mentions
+   runner-live --live SCENARIO
 
    Replays a scenario through the core (src/core) and the fake backend, as
    record.py replays it through mcp_server.py, and compares the result with
@@ -12,12 +13,11 @@
        the mentions an annotated entry lists (see below);
      - calls by name, parameter names and numeric value, kind ignored;
      - the exit code exactly.
-   Exit status: 0 match, 1 mismatch, 2 usage or I/O error, 77 skipped.
+   Exit status: 0 match, 1 mismatch, 2 usage or I/O error.
 
-   Task 4 brings the tools that take screen coordinates, the captures, the
-   batch and the idle unhide. A scenario runs up to its first call of one of
-   those tools or its first {"idle": N}; what it did up to there must match
-   the start of the recording, and it reports SKIP (task 4).
+   An {"idle": N} entry logs ["idle", {"seconds": N}], then advances the
+   virtual clock one second at a time, calling core_idle_fire after each
+   second, as record.py ticks mcp_server's idle check.
 
    A recorded stdout entry is a string, compared as above, or an object
      {"line": "<the recorded line>", "mentions": ["scroll_amount"]}
@@ -30,10 +30,20 @@
    mention must occur in the text, case-sensitively. "item_mentions" does the
    same for the listed content items of a result that is not an error (a
    batch summary with a failed step); its other items compare exactly.
+   Where a judged recorded text has several lines (a batch summary), the
+   reply's text has as many, each the recorded line byte for byte or else
+   holding every mention.
+
+   An annotated entry has no other keys, no empty list of mentions and no
+   empty mention, and the reply must differ from its line (or the
+   annotation is not needed); and no reply's error text names a Python
+   exception class (anything matching [A-Z][A-Za-z]*(Error|Exception)\b).
+   Any of these fails the check.
 
    An expected file may also hold "recorded": what Python recorded, where
    the engine now differs on purpose (tests/PARITY.md). The runner ignores
    it; tests/protocol-record-test.sh compares it with a fresh recording.
+   Any other key fails the check.
 
    --self-test-mentions checks that rule against built-in cases.
 
@@ -48,6 +58,13 @@
    (one JSON call per line) with the recorded calls, leaving out the
    recording's virtual sleeps and idle markers.
 
+   --live is built into runner-live (CU_RUNNER_LIVE), which links
+   src/loop_posix.c and the real clock below instead of fake_clock.c. It
+   runs the core under loop_posix_run on fd 0 and the real clock, over the
+   scenario's fake backend, writing replies to stdout and each backend call
+   to stderr as it is made. The scenario's env is set over the inherited
+   environment.
+
    The scenario files spell a raw input byte 0x80..0xFF as U+DC80..U+DCFF,
    and other text as UTF-16, so they hold lone surrogates, which JSON
    parsers refuse. The runner reads each lone surrogate as its three-byte
@@ -59,24 +76,24 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "yyjson.h"
 
 #include "../../src/backend.h"
 #include "../../src/core/core.h"
+#include "../../src/loop.h"
 #include "../../src/sys.h"
 #include "fake_backend.h"
 
 extern char **environ;
-
-static const char *const TASK4_TOOLS[] = {
-    "screenshot", "zoom", "left_click", "right_click", "middle_click", "double_click",
-    "triple_click", "scroll", "left_click_drag", "mouse_move", "cursor_position", "computer_batch",
-};
 
 typedef struct { char *s; size_t n; } line;
 static line *g_out;
@@ -93,8 +110,53 @@ static void collect(const char *s, size_t n)
     g_nout++;
 }
 
+#ifndef CU_RUNNER_LIVE
 /* sys.h's stdout, for the core's replies. */
 void sys_write_stdout(const char *s, size_t n) { collect(s, n); }
+#else
+/* The real sys.h, but for the files (fake_backend.c): replies go to fd 1,
+   and a closed stdout ends the session as end of input does. */
+void sys_write_stdout(const char *s, size_t n)
+{
+    char *buf = malloc(n + 1);
+    size_t done = 0;
+    ssize_t w;
+    if (!buf) abort();
+    memcpy(buf, s, n);
+    buf[n] = '\n';
+    while (done < n + 1) {
+        w = write(1, buf + done, n + 1 - done);
+        if (w >= 0) {
+            done += (size_t)w;
+        } else if (errno != EINTR) {
+            core_shutdown();
+            _exit(errno == EPIPE || errno == EBADF ? 0 : 1);
+        }
+    }
+    free(buf);
+}
+
+double sys_now(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
+}
+
+bool sys_stopping(void) { return loop_posix_stopping(); }
+
+/* A stop signal ends the sleep early. */
+void sys_sleep(double seconds)
+{
+    struct timespec req, rem;
+    if (!(seconds > 0) || sys_stopping()) return;
+    req.tv_sec = (time_t)seconds;
+    req.tv_nsec = (long)((seconds - (double)req.tv_sec) * 1e9);
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR && !sys_stopping()) req = rem;
+}
+
+void sys_log(const char *fmt, ...) { (void)fmt; }
+#endif
 
 static char *read_file(const char *path, size_t *n)
 {
@@ -368,10 +430,56 @@ static yyjson_val *content_of(yyjson_val *msg)
     return yyjson_is_arr(content) ? content : NULL;
 }
 
-/* One text of the reply whose wording is judged by mentions. */
-static bool judge(yyjson_val *got_text, yyjson_val *mentions)
+static size_t count_lines(const char *s, size_t n)
 {
-    if (!got_text || !mentions_ok(got_text, mentions)) return false;
+    size_t i, k = 1;
+    for (i = 0; i < n; i++) k += s[i] == '\n';
+    return k;
+}
+
+/* The next line of s (n bytes) from *at, without its newline. */
+static const char *next_line(const char *s, size_t n, size_t *at, size_t *len)
+{
+    const char *start = s + *at, *nl = memchr(start, '\n', n - *at);
+    *len = nl ? (size_t)(nl - start) : n - *at;
+    *at += *len + (nl ? 1 : 0);
+    return start;
+}
+
+/* Does every mention occur in this line? */
+static bool line_holds(const char *l, size_t n, yyjson_val *mentions)
+{
+    yyjson_arr_iter it;
+    yyjson_val *want;
+    yyjson_arr_iter_init(mentions, &it);
+    while ((want = yyjson_arr_iter_next(&it)) != NULL)
+        if (!contains(l, n, yyjson_get_str(want), yyjson_get_len(want))) return false;
+    return true;
+}
+
+/* A recorded text of several lines (a batch summary) keeps its lines: the
+   reply's text has as many, each the same but for those that differ, and
+   each of those holds every mention. A one-line text holds them anywhere. */
+static bool lines_ok(yyjson_val *got_text, yyjson_val *want_text, yyjson_val *mentions)
+{
+    const char *g = yyjson_get_str(got_text), *w = yyjson_get_str(want_text), *gl, *wl;
+    size_t gn = yyjson_get_len(got_text), wn = yyjson_get_len(want_text), gi = 0, wi = 0, glen, wlen, k, lines;
+    lines = count_lines(w, wn);
+    if (lines == 1) return mentions_ok(got_text, mentions);
+    if (count_lines(g, gn) != lines) return false;
+    for (k = 0; k < lines; k++) {
+        gl = next_line(g, gn, &gi, &glen);
+        wl = next_line(w, wn, &wi, &wlen);
+        if (!(glen == wlen && memcmp(gl, wl, glen) == 0) && !line_holds(gl, glen, mentions)) return false;
+    }
+    return true;
+}
+
+/* One text of the reply whose wording is judged by mentions, against the
+   recorded text want_text. */
+static bool judge(yyjson_val *got_text, yyjson_val *want_text, yyjson_val *mentions)
+{
+    if (!got_text || !want_text || !lines_ok(got_text, want_text, mentions)) return false;
     g_skip = realloc(g_skip, (g_nskip + 1) * sizeof *g_skip);
     if (!g_skip) abort();
     g_skip[g_nskip++] = got_text;
@@ -406,11 +514,12 @@ static bool annotated_eq(yyjson_val *got, yyjson_val *want, yyjson_val *entry)
             fprintf(stderr, "runner: the recorded error has no message\n");
             exit(2);
         }
-        ok = yyjson_is_str(gmsg) && judge(gmsg, mentions);
+        ok = yyjson_is_str(gmsg) && judge(gmsg, yyjson_obj_get(werr, "message"), mentions);
     } else if (mentions) {
         for (i = 0; ok && wcontent && i < yyjson_arr_size(wcontent); i++) {
             if (!text_of(yyjson_arr_get(wcontent, i))) continue;
-            ok = gcontent && i < yyjson_arr_size(gcontent) && judge(text_of(yyjson_arr_get(gcontent, i)), mentions);
+            ok = gcontent && i < yyjson_arr_size(gcontent) &&
+                 judge(text_of(yyjson_arr_get(gcontent, i)), text_of(yyjson_arr_get(wcontent, i)), mentions);
         }
     }
     if (ok && item_mentions) {
@@ -430,12 +539,108 @@ static bool annotated_eq(yyjson_val *got, yyjson_val *want, yyjson_val *entry)
                 exit(2);
             }
             ok = gcontent && idx < yyjson_arr_size(gcontent) &&
-                 judge(text_of(yyjson_arr_get(gcontent, idx)), yyjson_obj_iter_get_val(k));
+                 judge(text_of(yyjson_arr_get(gcontent, idx)), text_of(yyjson_arr_get(wcontent, idx)),
+                       yyjson_obj_iter_get_val(k));
         }
     }
     ok = ok && deep_eq(got, want, false);
     g_nskip = 0;
     return ok;
+}
+
+/* A list of mentions names something: an empty list, or an empty
+   mention, would let any wording pass. */
+static bool list_ok(yyjson_val *list, const char *what)
+{
+    yyjson_arr_iter it;
+    yyjson_val *m;
+    if (!yyjson_is_arr(list)) return true;   /* annotated_eq reports it */
+    if (yyjson_arr_size(list) == 0) {
+        fprintf(stderr, "  an annotated entry has empty %s\n", what);
+        return false;
+    }
+    yyjson_arr_iter_init(list, &it);
+    while ((m = yyjson_arr_iter_next(&it)) != NULL) {
+        if (!yyjson_is_str(m) || yyjson_get_len(m) == 0) {
+            fprintf(stderr, "  an annotated entry has an empty mention in %s\n", what);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* An annotated entry holds only "line", "mentions" and "item_mentions",
+   and every list of mentions names something. */
+static bool entry_ok(yyjson_val *entry)
+{
+    yyjson_obj_iter it;
+    yyjson_val *k, *v, *ik;
+    yyjson_obj_iter_init(entry, &it);
+    while ((k = yyjson_obj_iter_next(&it)) != NULL) {
+        v = yyjson_obj_iter_get_val(k);
+        if (str_is(k, "line")) continue;
+        if (str_is(k, "mentions")) {
+            if (!list_ok(v, "mentions")) return false;
+        } else if (str_is(k, "item_mentions")) {
+            yyjson_obj_iter ii;
+            yyjson_obj_iter_init(v, &ii);
+            while ((ik = yyjson_obj_iter_next(&ii)) != NULL) {
+                if (!list_ok(yyjson_obj_iter_get_val(ik), "item_mentions")) return false;
+            }
+        } else {
+            fprintf(stderr, "  an annotated entry has an unknown key: %s\n", yyjson_get_str(k));
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Failure wording is free, but it is plain English: it never names a
+   Python exception class, that is, nothing matches
+   [A-Z][A-Za-z]*(Error|Exception)\b. */
+static bool is_alpha(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
+static bool is_word(char c) { return is_alpha(c) || (c >= '0' && c <= '9') || c == '_'; }
+
+static bool plain(yyjson_val *text)
+{
+    static const char *const ends[] = { "Error", "Exception" };
+    const char *s;
+    size_t n, i, e, m, j, k;
+    if (!yyjson_is_str(text)) return true;
+    s = yyjson_get_str(text);
+    n = yyjson_get_len(text);
+    for (e = 0; e < 2; e++) {
+        m = strlen(ends[e]);
+        for (i = 1; i + m <= n; i++) {
+            if (memcmp(s + i, ends[e], m) != 0 || (i + m < n && is_word(s[i + m]))) continue;
+            for (j = i; j > 0 && is_alpha(s[j - 1]); j--) continue;
+            for (k = j; k < i; k++) {
+                if (s[k] >= 'A' && s[k] <= 'Z') {
+                    fprintf(stderr, "  an error text names a Python class: %.*s\n", (int)(i + m - j), s + j);
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+/* The reply's error texts: a JSON-RPC error's message, and every text item
+   of a result with isError true or of a batch summary. */
+static bool error_texts_plain(yyjson_val *msg)
+{
+    yyjson_val *error = yyjson_obj_get(msg, "error"), *result = yyjson_obj_get(msg, "result");
+    yyjson_val *content = content_of(msg), *item;
+    yyjson_arr_iter it;
+    if (yyjson_is_obj(error)) return plain(yyjson_obj_get(error, "message"));
+    if (!content) return true;
+    yyjson_arr_iter_init(content, &it);
+    while ((item = yyjson_arr_iter_next(&it)) != NULL) {
+        yyjson_val *text = text_of(item);
+        bool step_failed = text && contains(yyjson_get_str(text), yyjson_get_len(text), "Batch stopped", 13);
+        if ((yyjson_is_true(yyjson_obj_get(result, "isError")) || step_failed) && !plain(text)) return false;
+    }
+    return true;
 }
 
 static bool stdout_line_eq(const line *got, yyjson_val *entry)
@@ -444,10 +649,14 @@ static bool stdout_line_eq(const line *got, yyjson_val *entry)
     yyjson_doc *a = parse(got->s, got->n), *b = parse(yyjson_get_str(w), yyjson_get_len(w));
     yyjson_val *ra = yyjson_doc_get_root(a), *rb = yyjson_doc_get_root(b);
     bool eq;
-    if (yyjson_is_obj(entry))
-        eq = a && b && yyjson_is_obj(rb) && annotated_eq(ra, rb, entry);
+    if (yyjson_is_obj(entry) && a && b && deep_eq(ra, rb, false)) {
+        fprintf(stderr, "  annotation not needed: the reply matches the recorded line exactly\n");
+        eq = false;
+    } else if (yyjson_is_obj(entry))
+        eq = a && b && yyjson_is_obj(rb) && entry_ok(entry) && annotated_eq(ra, rb, entry);
     else
         eq = a && b && deep_eq(ra, rb, false);
+    eq = eq && error_texts_plain(ra);
     yyjson_doc_free(a);
     yyjson_doc_free(b);
     return eq;
@@ -472,15 +681,13 @@ static void show_call(const char *tag, size_t i, yyjson_val *got, yyjson_val *wa
     free(w);
 }
 
-/* The collected stdout against the recording's; prefix: the run stopped
-   early, so it may have fewer lines. */
-static bool compare_stdout(yyjson_val *want, bool prefix)
+/* The collected stdout against the recording's. */
+static bool compare_stdout(yyjson_val *want)
 {
     yyjson_val *ws = yyjson_obj_get(want, "stdout");
     size_t i, nws = yyjson_arr_size(ws);
     for (i = 0; i < g_nout || i < nws; i++) {
         if (i >= g_nout) {
-            if (prefix) return true;
             show_stdout("missing", i, NULL, yyjson_arr_get(ws, i));
             return false;
         }
@@ -496,12 +703,11 @@ static bool compare_stdout(yyjson_val *want, bool prefix)
     return true;
 }
 
-static bool compare_calls(yyjson_val *wc, yyjson_val *calls, bool prefix)
+static bool compare_calls(yyjson_val *wc, yyjson_val *calls)
 {
     size_t i, nwc = yyjson_arr_size(wc), ngc = yyjson_arr_size(calls);
     for (i = 0; i < ngc || i < nwc; i++) {
         if (i >= ngc) {
-            if (prefix) return true;
             show_call("missing", i, NULL, yyjson_arr_get(wc, i));
             return false;
         }
@@ -523,44 +729,29 @@ static int64_t want_exit(yyjson_val *want)
     return yyjson_is_int(e) ? yyjson_get_sint(e) : -1;
 }
 
-/* A run cut short at a Task 4 tool must still have given every reply and
-   made every call the expected file holds for the inputs before the cut:
-   its "before_task4" counts. */
-static bool cut_counts_ok(yyjson_val *want, size_t ncalls)
+/* An expected file holds "stdout", "calls" and "exit", and may hold
+   "recorded"; nothing else. */
+static bool expected_keys_ok(yyjson_val *want)
 {
-    yyjson_val *cut = yyjson_obj_get(want, "before_task4");
-    yyjson_val *ws = yyjson_obj_get(cut, "stdout"), *wc = yyjson_obj_get(cut, "calls");
-    bool ok = true;
-    if (!yyjson_is_uint(ws) || !yyjson_is_uint(wc)) {
-        fprintf(stderr, "  the run stopped at a Task 4 tool, and the expected file has no "
-                        "before_task4 {\"stdout\": N, \"calls\": M} (this run: %lu, %lu)\n",
-                (unsigned long)g_nout, (unsigned long)ncalls);
+    yyjson_obj_iter it;
+    yyjson_val *k;
+    yyjson_obj_iter_init(want, &it);
+    while ((k = yyjson_obj_iter_next(&it)) != NULL) {
+        if (str_is(k, "stdout") || str_is(k, "calls") || str_is(k, "exit") || str_is(k, "recorded")) continue;
+        fprintf(stderr, "  the expected file has an unknown key: %s\n", yyjson_get_str(k));
         return false;
     }
-    if (g_nout != yyjson_get_uint(ws)) {
-        fprintf(stderr, "  before the cut: want %llu replies, got %lu\n",
-                (unsigned long long)yyjson_get_uint(ws), (unsigned long)g_nout);
-        ok = false;
-    }
-    if (ncalls != yyjson_get_uint(wc)) {
-        fprintf(stderr, "  before the cut: want %llu calls, got %lu\n",
-                (unsigned long long)yyjson_get_uint(wc), (unsigned long)ncalls);
-        ok = false;
-    }
-    return ok;
+    return true;
 }
 
 /* The run against the recording: stdout, calls and exit. */
-static bool compare(yyjson_val *want, int status, bool prefix)
+static bool compare(yyjson_val *want, int status)
 {
     yyjson_doc *calls = yyjson_mut_doc_imut_copy(fake_calls_doc(), NULL);
-    size_t ncalls = yyjson_arr_size(yyjson_doc_get_root(calls));
-    bool ok = compare_stdout(want, prefix);
-    ok = compare_calls(yyjson_obj_get(want, "calls"), yyjson_doc_get_root(calls), prefix) && ok;
+    bool ok = expected_keys_ok(want) && compare_stdout(want);
+    ok = compare_calls(yyjson_obj_get(want, "calls"), yyjson_doc_get_root(calls)) && ok;
     yyjson_doc_free(calls);
-    if (prefix) {
-        ok = cut_counts_ok(want, ncalls) && ok;
-    } else if (status != want_exit(want)) {
+    if (status != want_exit(want)) {
         fprintf(stderr, "  exit: want %lld, got %d\n", (long long)want_exit(want), status);
         ok = false;
     }
@@ -675,8 +866,12 @@ static int self_test_mentions(void)
 #define RPC_EXTRA "\"mentions\":[\"resources/list\"]"
 #define BATCH_WANT RES("7", TXT("action 0 (key): Key pressed.") "," TXT("action 1 (key): error - KeyError: 'text'"), NOERR)
 #define BATCH_EXTRA "\"item_mentions\":{\"1\":[\"key\",\"text\"]}"
+#define STOP(first, fault, count) \
+    RES("6", TXT("action 0 (type): " first "\\naction 1 (key): error - " fault "\\nBatch stopped: " count " action(s) completed."), ISERR)
+#define STOP_WANT STOP("Typed 1 grapheme(s).", "KeyError: 'text'", "1 of 3")
+#define STOP_EXTRA "\"mentions\":[\"key\",\"text\"]"
     static const mention_case cases[] = {
-        {"identical reply passes", TOOL_WANT, TOOL_EXTRA, TOOLERR("3", "KeyError: 'scroll_amount'", "image/jpeg", ISERR), true},
+        {"the same reply, reworded, passes", TOOL_WANT, TOOL_EXTRA, TOOLERR("3", "scroll_amount is required", "image/jpeg", ISERR), true},
         {"reworded text holding the mention passes", TOOL_WANT, TOOL_EXTRA,
          TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), true},
         {"text lacking the mention fails", TOOL_WANT, TOOL_EXTRA,
@@ -721,6 +916,36 @@ static int self_test_mentions(void)
          RES("3", TXT("x"), ",\"n\":1"), false},
         {"an id beyond 64 bits compares by its digits", RES("100000000000000000000", TXT("x"), ""), NULL,
          RES("100000000000000000000", TXT("x"), ""), true},
+        {"empty mentions fail", TOOL_WANT, "\"mentions\":[]",
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), false},
+        {"empty item_mentions fail", BATCH_WANT, "\"item_mentions\":{\"1\":[]}",
+         RES("7", TXT("action 0 (key): Key pressed.") "," TXT("step 1 (key) lacks text"), NOERR), false},
+        {"an unknown key in an annotated entry fails", TOOL_WANT, TOOL_EXTRA ",\"mention\":[\"x\"]",
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), false},
+        {"a Python class name in an error text fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "KeyError: 'scroll_amount' is missing", "image/jpeg", ISERR), false},
+        {"a Python class name in a JSON-RPC error fails", RPC_WANT, RPC_EXTRA,
+         RPC("\"a\"", "-32601", "TypeError: resources/list"), false},
+        {"a Python class name in a stopped batch fails", BATCH_WANT, BATCH_EXTRA,
+         RES("7", TXT("action 0 (key): Key pressed.") "," TXT("action 1 (key): error - KeyError: text\\nBatch stopped: 1 of 2"), NOERR), false},
+        {"an annotation on a reply that matches exactly fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "KeyError: 'scroll_amount'", "image/jpeg", ISERR), false},
+        {"an empty mention fails", TOOL_WANT, "\"mentions\":[\"scroll_amount\",\"\"]",
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), false},
+        {"any Python-style class name fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount: ZeroDivisionError", "image/jpeg", ISERR), false},
+        {"an Exception class name fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount: NSInvalidArgumentException raised", "image/jpeg", ISERR), false},
+        {"the word error is not a class name", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount: Error, an error, ErrorCount", "image/jpeg", ISERR), true},
+        {"a stopped batch reworded on its failed line passes", STOP_WANT, STOP_EXTRA,
+         STOP("Typed 1 grapheme(s).", "key: text is required", "1 of 3"), true},
+        {"a stopped batch with a changed success line fails", STOP_WANT, STOP_EXTRA,
+         STOP("Typed 2 grapheme(s).", "key: text is required", "1 of 3"), false},
+        {"a stopped batch with a changed count fails", STOP_WANT, STOP_EXTRA,
+         STOP("Typed 1 grapheme(s).", "key: text is required", "2 of 3"), false},
+        {"a stopped batch with another line count fails", STOP_WANT, STOP_EXTRA,
+         RES("6", TXT("action 1 (key): error - key: text is required\\nBatch stopped: 1 of 3 action(s) completed."), ISERR), false},
         {"an id beyond 64 bits with other digits fails", RES("100000000000000000000", TXT("x"), ""), NULL,
          RES("100000000000000000001", TXT("x"), ""), false},
     };
@@ -740,14 +965,15 @@ static int self_test_mentions(void)
 
 /* ---- The modes ------------------------------------------------------------ */
 
-static void set_env(yyjson_val *env)
+/* clear: first remove every inherited CU_MAVERICKS_* variable, as
+   record.py does. */
+static void set_env(yyjson_val *env, bool clear)
 {
     char **names = NULL;
     size_t n = 0, i, len;
     yyjson_obj_iter it;
     yyjson_val *k;
-    /* record.py removes every inherited CU_MAVERICKS_* variable. */
-    for (i = 0; environ[i]; i++) {
+    for (i = 0; clear && environ[i]; i++) {
         if (strncmp(environ[i], "CU_MAVERICKS_", 13) != 0) continue;
         len = strcspn(environ[i], "=");
         names = realloc(names, (n + 1) * sizeof *names);
@@ -838,7 +1064,7 @@ static int check_stdout(const char *expected_path, const char *file, const char 
     }
     if (start < n) collect(text + start, n - start);
     free(text);
-    ok = compare_stdout(yyjson_doc_get_root(want), false);
+    ok = compare_stdout(yyjson_doc_get_root(want));
     if (status && atoi(status) != want_exit(yyjson_doc_get_root(want))) {
         fprintf(stderr, "  exit: want %lld, got %s\n", (long long)want_exit(yyjson_doc_get_root(want)), status);
         ok = false;
@@ -904,28 +1130,28 @@ static int check_calls(const char *expected_path, const char *file)
     return ok ? 0 : 1;
 }
 
-/* Is this input line a tools/call of a tool Task 4 brings? */
-static bool is_task4_call(const char *bytes, size_t n)
+/* {"idle": N}: N quiet seconds on the virtual clock. */
+static void idle(yyjson_val *marker)
 {
-    yyjson_doc *doc = yyjson_read(bytes, n, YYJSON_READ_ALLOW_INVALID_UNICODE | YYJSON_READ_BIGNUM_AS_RAW |
-                                                YYJSON_READ_ALLOW_INF_AND_NAN);
-    yyjson_val *root = yyjson_doc_get_root(doc), *params, *name;
-    bool hit = false;
-    size_t i;
-    if (yyjson_is_obj(root) && str_is(yyjson_obj_get(root, "method"), "tools/call")) {
-        params = yyjson_obj_get(root, "params");
-        name = yyjson_is_obj(params) ? yyjson_obj_get(params, "name") : NULL;
-        for (i = 0; i < sizeof TASK4_TOOLS / sizeof *TASK4_TOOLS; i++)
-            if (str_is(name, TASK4_TOOLS[i])) hit = true;
+    yyjson_val *n = yyjson_obj_get(marker, "idle");
+    yyjson_mut_val *p = yyjson_mut_obj(fake_calls_doc());
+    uint64_t i;
+    if (!yyjson_is_uint(n)) {
+        fprintf(stderr, "runner: idle must be a non-negative integer\n");
+        exit(2);
     }
-    yyjson_doc_free(doc);
-    return hit;
+    yyjson_mut_obj_add_uint(fake_calls_doc(), p, "seconds", yyjson_get_uint(n));
+    fake_append_call("idle", p);
+    for (i = 0; i < yyjson_get_uint(n); i++) {
+        fake_advance(1.0);
+        core_idle_fire();
+    }
 }
 
 /* Replay: the scenario through core_handle_line on the virtual clock. */
 static int replay(int argc, char **argv)
 {
-    bool tools_only = false, cut = false, ok;
+    bool tools_only = false, ok;
     const char *scenario_path, *expected_path;
     char name[256];
     yyjson_doc *scenario, *want, *defaults;
@@ -959,7 +1185,7 @@ static int replay(int argc, char **argv)
         fprintf(stderr, "runner: %s: %s\n", name, err.text);
         return 2;
     }
-    set_env(yyjson_obj_get(yyjson_doc_get_root(scenario), "env"));
+    set_env(yyjson_obj_get(yyjson_doc_get_root(scenario), "env"), true);
     if (!core_env_read(&env, &err)) {
         status = 1;   /* the engine stops before reading stdin */
     } else {
@@ -967,19 +1193,18 @@ static int replay(int argc, char **argv)
         core_init(&env);
         input = yyjson_obj_get(yyjson_doc_get_root(scenario), "input");
         yyjson_arr_iter_init(input, &it);
-        while (!cut && (item = yyjson_arr_iter_next(&it)) != NULL) {
+        while ((item = yyjson_arr_iter_next(&it)) != NULL) {
             size_t n;
             char *bytes;
             if (!yyjson_is_str(item)) {
-                cut = true;   /* {"idle": N} */
-                break;
+                idle(item);
+                continue;
             }
             bytes = line_bytes(item, &n);
-            if (is_task4_call(bytes, n)) cut = true;
-            else core_handle_line(bytes, n);
+            core_handle_line(bytes, n);
             free(bytes);
         }
-        if (!cut) core_shutdown();
+        core_shutdown();
     }
 
     if (tools_only) {
@@ -987,18 +1212,40 @@ static int replay(int argc, char **argv)
         printf("%s %s (tools/list)\n", ok ? "PASS" : "FAIL", name);
         return ok ? 0 : 1;
     }
-    ok = compare(yyjson_doc_get_root(want), status, cut);
-    if (ok && cut) {
-        printf("SKIP (task 4) %s: its first %lu replies and %lu calls match\n", name, (unsigned long)g_nout,
-               (unsigned long)yyjson_mut_arr_size(yyjson_mut_doc_get_root(fake_calls_doc())));
-        return 77;
-    }
+    ok = compare(yyjson_doc_get_root(want), status);
     printf("%s %s\n", ok ? "PASS" : "FAIL", name);
     return ok ? 0 : 1;
 }
 
+#ifdef CU_RUNNER_LIVE
+/* --live: loop_posix_run on fd 0, over the scenario's fake backend. */
+static int live(const char *scenario_path)
+{
+    yyjson_doc *scenario = load_json(scenario_path), *defaults = load_defaults(scenario_path);
+    core_env env;
+    cu_error err;
+    if (!fake_configure(yyjson_doc_get_root(scenario), yyjson_doc_get_root(defaults), &err)) {
+        fprintf(stderr, "runner-live: %s\n", err.text);
+        return 2;
+    }
+    fake_stream_calls(stderr);
+    set_env(yyjson_obj_get(yyjson_doc_get_root(scenario), "env"), false);
+    if (!core_env_read(&env, &err)) {
+        fprintf(stderr, "runner-live: %s\n", err.text);
+        return 1;
+    }
+    cu_backend_init();
+    core_init(&env);
+    return loop_posix_run(0);
+}
+
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef CU_RUNNER_LIVE
+    if (argc == 3 && strcmp(argv[1], "--live") == 0) return live(argv[2]);
+#endif
     if (argc == 2 && strcmp(argv[1], "--self-test-mentions") == 0) return self_test_mentions();
     if (argc == 3 && strcmp(argv[1], "--input-lines") == 0) return input_lines(argv[2]);
     if ((argc == 4 || argc == 5) && strcmp(argv[1], "--check-stdout") == 0)

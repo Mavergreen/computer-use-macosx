@@ -28,6 +28,12 @@ void text_vputf(text *t, const char *fmt, va_list ap);
 /* The code point at s[*i], advancing *i past it; U+FFFD for a bad byte. */
 unsigned utf8_next(const char *s, size_t n, size_t *i);
 size_t utf8_count(const char *s, size_t n);
+/* s (n bytes) as valid UTF-8: each sequence that is not UTF-8 becomes
+   U+FFFD, a lone surrogate's three bytes (ED A0..BF xx) as one, and any
+   other bad sequence as many as its maximal parts (Unicode's "U+FFFD
+   substitution of maximal subparts"). Valid text is copied as it is. */
+void utf8_clean(text *t, const char *s, size_t n);
+bool utf8_valid(const char *s, size_t n);
 /* How much of UTF-8 text s (n bytes) fits in max bytes without splitting a
    character. Every place the core shortens text cuts it here. */
 size_t utf8_fit(const char *s, size_t n, size_t max);

@@ -71,6 +71,66 @@ unsigned utf8_next(const char *s, size_t n, size_t *i)
     return c;
 }
 
+/* The length of the valid UTF-8 character at p (left bytes), or 0; *part
+   is then how many bytes the bad sequence spans (at least 1). */
+static size_t utf8_strict(const unsigned char *p, size_t left, size_t *part)
+{
+    unsigned char lo = 0x80, hi = 0xBF;
+    size_t len, k;
+    *part = 1;
+    if (p[0] < 0x80) return 1;
+    if (p[0] >= 0xC2 && p[0] <= 0xDF) len = 2;
+    else if (p[0] >= 0xE0 && p[0] <= 0xEF) len = 3;
+    else if (p[0] >= 0xF0 && p[0] <= 0xF4) len = 4;
+    else return 0;
+    if (p[0] == 0xE0) lo = 0xA0;
+    else if (p[0] == 0xF0) lo = 0x90;
+    else if (p[0] == 0xF4) hi = 0x8F;
+    if (p[0] == 0xED && left >= 3 && p[1] >= 0xA0 && p[1] <= 0xBF && p[2] >= 0x80 && p[2] <= 0xBF) {
+        *part = 3;   /* a lone surrogate */
+        return 0;
+    }
+    if (p[0] == 0xED) hi = 0x9F;
+    for (k = 1; k < len; k++) {
+        if (k >= left || p[k] < lo || p[k] > hi) {
+            *part = k;
+            return 0;
+        }
+        lo = 0x80;
+        hi = 0xBF;
+    }
+    return len;
+}
+
+bool utf8_valid(const char *s, size_t n)
+{
+    size_t i = 0, len, part;
+    while (i < n) {
+        len = utf8_strict((const unsigned char *)s + i, n - i, &part);
+        if (!len) return false;
+        i += len;
+    }
+    return true;
+}
+
+void utf8_clean(text *t, const char *s, size_t n)
+{
+    size_t i = 0, start = 0, len, part;
+    text_put(t, "", 0);
+    while (i < n) {
+        len = utf8_strict((const unsigned char *)s + i, n - i, &part);
+        if (len) {
+            i += len;
+            continue;
+        }
+        text_put(t, s + start, i - start);
+        text_puts(t, "\xEF\xBF\xBD");
+        i += part;
+        start = i;
+    }
+    text_put(t, s + start, n - start);
+}
+
 size_t utf8_count(const char *s, size_t n)
 {
     size_t i = 0, count = 0;
