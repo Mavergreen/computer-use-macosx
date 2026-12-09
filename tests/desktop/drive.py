@@ -254,11 +254,8 @@ def frontmost_bundle():
 
 
 def modifier_flags():
-    # The keyboard's own state, not the session's: the combined session state
-    # keeps the flags of the last synthetic event, so after the scenario's own
-    # cmd+c it reads Command as down until a person presses a key.
     import Quartz
-    return int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState))
+    return int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState))
 
 
 def desktop_ready(target, front=None, flags=None, wait=READY_WAIT, sleep=None):
@@ -521,6 +518,7 @@ def run(executable, scenario, work, shots, transcript):
     geo = Geometry()
     moved_to = None
     target = None
+    engine_typed = False
     try:
         call(["open", "-g", "-a", "TextEdit", "--args",
               "-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO",
@@ -540,7 +538,11 @@ def run(executable, scenario, work, shots, transcript):
                     if step[1] == "open_application":
                         target = BUNDLES.get(step[2].get("app"), step[2].get("app"))
                     elif step[1] in INPUT_TOOLS:
-                        desktop_ready(target)
+                        # A chord the engine posts (cmd+c) leaves its modifier in the
+                        # system's flag state, with nobody at the keyboard, so only the
+                        # first input step can tell a person's held key from the engine's.
+                        desktop_ready(target, flags=(lambda: 0) if engine_typed else None)
+                        engine_typed = True
                     args = geo.resolve(step[2])
                     got = server.request("tools/call", {"name": step[1], "arguments": args})
                     images_before = len(norm.images)
