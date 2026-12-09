@@ -45,6 +45,9 @@
    it; tests/protocol-record-test.sh compares it with a fresh recording.
    Any other key fails the check.
 
+   For a tool call that failed, the reply's text also begins "<tool>: ", as
+   core.c words it, so the failed tool is named whatever the mentions pin.
+
    --self-test-mentions checks that rule against built-in cases.
 
    --tools-list compares only the tools/list replies.
@@ -59,10 +62,10 @@
    recording's virtual sleeps and idle markers.
 
    --live is built into runner-live (CU_RUNNER_LIVE), which links
-   src/loop_posix.c and the real clock below instead of fake_clock.c. It
-   runs the core under loop_posix_run on fd 0 and the real clock, over the
-   scenario's fake backend, writing replies to stdout and each backend call
-   to stderr as it is made. The scenario's env is set over the inherited
+   src/loop_posix.c, src/loop_shared.c and the real clock below instead of
+   fake_clock.c. It runs the core under loop_posix_run on fd 0 and the real
+   clock, over the scenario's fake backend, writing replies to stdout and
+   each backend call to stderr as it is made. The scenario's env is set over the inherited
    environment.
 
    The scenario files spell a raw input byte 0x80..0xFF as U+DC80..U+DCFF,
@@ -89,6 +92,7 @@
 
 #include "../../src/backend.h"
 #include "../../src/core/core.h"
+#include "../../src/core/tools.h"
 #include "../../src/loop.h"
 #include "../../src/sys.h"
 #include "fake_backend.h"
@@ -143,7 +147,7 @@ double sys_now(void)
     return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
 }
 
-bool sys_stopping(void) { return loop_posix_stopping(); }
+bool sys_stopping(void) { return loop_stopping(); }
 
 /* A stop signal ends the sleep early. */
 void sys_sleep(double seconds)
@@ -486,6 +490,25 @@ static bool judge(yyjson_val *got_text, yyjson_val *want_text, yyjson_val *menti
     return true;
 }
 
+/* Does the text begin "<tool>: " for a tool the core has? That is how core.c
+   words any tool's failure, so the failed tool is named whatever else the
+   mentions pin. "unknown tool: ..." names no tool. A stopped batch's summary is computer_batch's own report,
+   not a failure worded by core.c, and names its steps instead. wait's
+   "duration must be a number" is Python's own wording, kept byte for byte
+   where the recording has it, and the engine says it for the cases where
+   Python raised. */
+static bool tool_prefixed(yyjson_val *text)
+{
+    const char *s, *colon;
+    if (!yyjson_is_str(text)) return false;
+    s = yyjson_get_str(text);
+    if (strncmp(s, "unknown tool: ", 14) == 0) return true;
+    if (contains(s, yyjson_get_len(text), "Batch stopped", 13)) return true;
+    if (yyjson_get_len(text) == 25 && memcmp(s, "duration must be a number", 25) == 0) return true;
+    colon = memchr(s, ':', yyjson_get_len(text));
+    return colon && colon[1] == ' ' && tools_find(s, (size_t)(colon - s)) != NULL;
+}
+
 /* An annotated entry: the reply must match the recorded line except for the
    wording of the failure, which must hold the mentions. */
 static bool annotated_eq(yyjson_val *got, yyjson_val *want, yyjson_val *entry)
@@ -519,6 +542,7 @@ static bool annotated_eq(yyjson_val *got, yyjson_val *want, yyjson_val *entry)
         for (i = 0; ok && wcontent && i < yyjson_arr_size(wcontent); i++) {
             if (!text_of(yyjson_arr_get(wcontent, i))) continue;
             ok = gcontent && i < yyjson_arr_size(gcontent) &&
+                 tool_prefixed(text_of(yyjson_arr_get(gcontent, i))) &&
                  judge(text_of(yyjson_arr_get(gcontent, i)), text_of(yyjson_arr_get(wcontent, i)), mentions);
         }
     }
@@ -871,7 +895,11 @@ static int self_test_mentions(void)
 #define STOP_WANT STOP("Typed 1 grapheme(s).", "KeyError: 'text'", "1 of 3")
 #define STOP_EXTRA "\"mentions\":[\"key\",\"text\"]"
     static const mention_case cases[] = {
-        {"the same reply, reworded, passes", TOOL_WANT, TOOL_EXTRA, TOOLERR("3", "scroll_amount is required", "image/jpeg", ISERR), true},
+        {"the same reply, reworded, passes", TOOL_WANT, TOOL_EXTRA, TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), true},
+        {"text lacking the tool's prefix fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scroll_amount is required", "image/jpeg", ISERR), false},
+        {"a prefix that is not a tool fails", TOOL_WANT, TOOL_EXTRA,
+         TOOLERR("3", "scrol: scroll_amount is required", "image/jpeg", ISERR), false},
         {"reworded text holding the mention passes", TOOL_WANT, TOOL_EXTRA,
          TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ISERR), true},
         {"text lacking the mention fails", TOOL_WANT, TOOL_EXTRA,
@@ -879,19 +907,19 @@ static int self_test_mentions(void)
         {"mentions are case-sensitive", TOOL_WANT, TOOL_EXTRA,
          TOOLERR("3", "SCROLL_AMOUNT is required", "image/jpeg", ISERR), false},
         {"a different id fails", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("4", "scroll_amount is required", "image/jpeg", ISERR), false},
+         TOOLERR("4", "scroll: scroll_amount is required", "image/jpeg", ISERR), false},
         {"a different id type fails", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("\"3\"", "scroll_amount is required", "image/jpeg", ISERR), false},
+         TOOLERR("\"3\"", "scroll: scroll_amount is required", "image/jpeg", ISERR), false},
         {"isError false fails", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("3", "scroll_amount is required", "image/jpeg", NOERR), false},
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", NOERR), false},
         {"isError missing fails", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("3", "scroll_amount is required", "image/jpeg", ""), false},
+         TOOLERR("3", "scroll: scroll_amount is required", "image/jpeg", ""), false},
         {"a non-text field differing fails", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("3", "scroll_amount is required", "image/png", ISERR), false},
+         TOOLERR("3", "scroll: scroll_amount is required", "image/png", ISERR), false},
         {"a different item count fails", TOOL_WANT, TOOL_EXTRA,
-         RES("3", TXT("scroll_amount is required"), ISERR), false},
+         RES("3", TXT("scroll: scroll_amount is required"), ISERR), false},
         {"a different item type fails", TOOL_WANT, TOOL_EXTRA,
-         RES("3", IMG("image/jpeg") "," TXT("scroll_amount is required"), ISERR), false},
+         RES("3", IMG("image/jpeg") "," TXT("scroll: scroll_amount is required"), ISERR), false},
         {"a JSON-RPC error with a reworded message passes", RPC_WANT, RPC_EXTRA,
          RPC("\"a\"", "-32601", "No such method: resources/list."), true},
         {"a JSON-RPC message lacking the mention fails", RPC_WANT, RPC_EXTRA,
@@ -937,7 +965,7 @@ static int self_test_mentions(void)
         {"an Exception class name fails", TOOL_WANT, TOOL_EXTRA,
          TOOLERR("3", "scroll_amount: NSInvalidArgumentException raised", "image/jpeg", ISERR), false},
         {"the word error is not a class name", TOOL_WANT, TOOL_EXTRA,
-         TOOLERR("3", "scroll_amount: Error, an error, ErrorCount", "image/jpeg", ISERR), true},
+         TOOLERR("3", "scroll: scroll_amount: Error, an error, ErrorCount", "image/jpeg", ISERR), true},
         {"a stopped batch reworded on its failed line passes", STOP_WANT, STOP_EXTRA,
          STOP("Typed 1 grapheme(s).", "key: text is required", "1 of 3"), true},
         {"a stopped batch with a changed success line fails", STOP_WANT, STOP_EXTRA,

@@ -7,10 +7,12 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 
 SUFFIX = re.compile(u" Available applications on this machine: (.*)\\.$", re.S)
@@ -63,6 +65,140 @@ def host_suffix():
         return []
     return [u" Available applications on this machine: {0}.".format(
         ", ".join(apps).decode("utf-8"))]
+
+
+HELLO = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+     "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                "clientInfo": {"name": "computer-use smoke", "version": "1"}}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+]
+
+
+def lines(*msgs):
+    return "".join(json.dumps(msg) + "\n" for msg in msgs)
+
+
+class Server(object):
+    """The engine on pipes, with no host terminal it could hide."""
+
+    def __init__(self, executable, work, name, extra_env=None, stdin=subprocess.PIPE, limit=30):
+        env = dict(os.environ, CU_MAVERICKS_LOG=os.path.join(work, name + ".log"))
+        for host_var in ("__CFBundleIdentifier", "TERM_PROGRAM"):
+            env.pop(host_var, None)
+        env.update(extra_env or {})
+        self.log = env["CU_MAVERICKS_LOG"]
+        self.child = subprocess.Popen(
+            [executable], cwd=work, env=env, stdin=stdin,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.timed_out = threading.Event()
+        self.killer = threading.Timer(limit, self.kill)
+        self.killer.start()
+
+    def kill(self):
+        self.timed_out.set()
+        try:
+            self.child.kill()
+        except OSError:
+            pass
+
+    def send(self, *msgs):
+        self.child.stdin.write(lines(*msgs))
+        self.child.stdin.flush()
+
+    def reply(self):
+        line = self.child.stdout.readline()
+        assert line, "the server closed stdout before replying"
+        return json.loads(line)
+
+    def finish(self):
+        """Waits for the exit: (status, the rest of stdout, stderr)."""
+        out = self.child.stdout.read()
+        err = self.child.stderr.read()
+        self.child.wait()
+        self.killer.cancel()
+        return self.child.returncode, out, err
+
+    def log_text(self):
+        with open(self.log) as f:
+            return f.read()
+
+
+def check_eof(executable, work):
+    server = Server(executable, work, "eof")
+    server.send(*HELLO)
+    assert server.reply()["id"] == 1
+    server.child.stdin.close()
+    rc, out, err = server.finish()
+    assert rc == 0, "EOF after the handshake: exit {0}: {1}".format(rc, err)
+    assert out == "", "EOF after the handshake: unexpected output {0!r}".format(out)
+    print("EOF after the handshake exits 0")
+
+
+def check_file(executable, work, name, content, expected_ids):
+    path = os.path.join(work, name + ".in")
+    with open(path, "wb") as f:
+        f.write(content)
+    with open(path, "rb") as f:
+        server = Server(executable, work, name, stdin=f, limit=5)
+        rc, out, err = server.finish()
+    assert not server.timed_out.is_set(), "{0}: the server did not see the end of the file".format(name)
+    assert rc == 0, "{0}: exit {1}: {2}".format(name, rc, err)
+    ids = [json.loads(line)["id"] for line in out.splitlines()]
+    assert ids == expected_ids, "{0}: replies {1!r}".format(name, ids)
+
+
+def check_files(executable, work):
+    check_file(executable, work, "empty-file", "", [])
+    check_file(executable, work, "partial-line-file",
+               json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}), [1])
+    print("stdin from a file: an empty file exits 0; a final line with no newline is answered, then exit 0")
+
+
+def check_stop(executable, work, signum, name):
+    server = Server(executable, work, name)
+    server.send(*HELLO)
+    assert server.reply()["id"] == 1
+    server.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": {"name": "wait", "arguments": {"duration": 5}}})
+    time.sleep(0.5)
+    sent = time.time()
+    server.child.send_signal(signum)
+    rc, out, err = server.finish()
+    took = time.time() - sent
+    assert rc == 0, "{0} during a wait: exit {1}: {2}".format(name, rc, err)
+    assert took < 1.5, "{0} during a wait: exited {1:.2f}s after the signal".format(name, took)
+    assert out == "", "{0} during a wait: the abandoned wait was answered: {1!r}".format(name, out)
+    print("{0} during a 5 s wait exits 0 in {1:.2f}s, without answering it".format(name, took))
+
+
+def check_idle(executable, work):
+    server = Server(executable, work, "idle", {"CU_MAVERICKS_UNHIDE_IDLE": "1"})
+    server.send(*HELLO)
+    assert server.reply()["id"] == 1
+    server.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": {"name": "wait", "arguments": {"duration": 0}}})
+    assert server.reply()["id"] == 2
+    time.sleep(3)
+    idle = [l for l in server.log_text().splitlines() if " idle for 1s: " in l]
+    server.child.stdin.close()
+    rc, out, err = server.finish()
+    assert rc == 0, "idle: exit {0}: {1}".format(rc, err)
+    assert len(idle) == 1, "idle: the log shows {0} idle checks, not 1".format(len(idle))
+    print("after 3 s idle the log shows the idle check: idle for " + idle[0].split(" idle for ", 1)[1])
+
+
+def check_loop(executable):
+    work = tempfile.mkdtemp(prefix="computer-use-mcp.")
+    try:
+        check_eof(executable, work)
+        check_files(executable, work)
+        for signum, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGHUP, "SIGHUP"),
+                             (signal.SIGINT, "SIGINT")):
+            check_stop(executable, work, signum, name)
+        check_idle(executable, work)
+    finally:
+        shutil.rmtree(work)
 
 
 def check(executable, handshake):
@@ -118,3 +254,4 @@ if __name__ == "__main__":
         sys.exit("usage: mcp-smoke.py EXECUTABLE")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     check(os.path.abspath(sys.argv[1]), os.path.join(root, "tests", "protocol", "expected", "handshake.json"))
+    check_loop(os.path.abspath(sys.argv[1]))

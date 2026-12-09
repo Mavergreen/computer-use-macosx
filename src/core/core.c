@@ -364,7 +364,7 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
     if (args && !value_truthy(args)) args = NULL;
     if (yyjson_is_str(name)) tool = tools_find(yyjson_get_str(name), yyjson_get_len(name));
     g_session.last_activity = sys_now();
-    g_session.idle_failed = false;
+    g_session.idle_pending = true;
     err.text[0] = 0;
     if (!tool) {
         char *s = name && value_truthy(name) ? shown(name) : NULL;
@@ -448,7 +448,7 @@ void core_handle_line(const char *line, size_t len)
 double core_idle_deadline(void)
 {
     double deadline;
-    if (!g_session.we_hid || g_session.idle_failed) return 0;
+    if (!g_session.idle_pending) return 0;
     deadline = g_session.last_activity + g_session.idle_unhide;
     return isfinite(deadline) ? deadline : 0;
 }
@@ -456,14 +456,17 @@ double core_idle_deadline(void)
 void core_idle_fire(void)
 {
     cu_error err;
-    if (!g_session.we_hid || g_session.idle_failed) return;
+    if (!g_session.idle_pending) return;
     if (!(sys_now() - g_session.last_activity > g_session.idle_unhide)) return;
-    if (cu_unhide_host(&err)) {
+    g_session.idle_pending = false;
+    if (!g_session.we_hid) {
+        sys_log("idle for %gs: the host is not hidden", g_session.idle_unhide);
+    } else if (cu_unhide_host(&err)) {
+        sys_log("idle for %gs: unhid the host", g_session.idle_unhide);
         g_session.we_hid = false;
     } else {
-        /* Left for shutdown to try again, so the loop does not spin. */
-        sys_log("idle unhide failed: %s", err.text);
-        g_session.idle_failed = true;
+        /* Left for shutdown to try again. */
+        sys_log("idle for %gs: unhiding the host failed: %s", g_session.idle_unhide, err.text);
     }
 }
 

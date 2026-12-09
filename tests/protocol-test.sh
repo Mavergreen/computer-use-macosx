@@ -41,8 +41,13 @@ if ! sh "$SHIPYARD_SCRIPTS/fetch_pinned_source.sh" "$(yy_field REPO)" "$(yy_fiel
   exit 1
 fi
 export YYJSON_SRC
+# spec: 2026-12-09-idiomatic-engine final review item 2: yyjson is third-party code, built without -Werror as CMake builds it, so a Renovate bump cannot break this on an upstream warning
+if ! $cc -std=c99 -O1 -I"$YYJSON_SRC/src" -c -o "$tmp/yyjson.o" "$YYJSON_SRC/src/yyjson.c"; then
+  echo "FAIL: yyjson does not compile with $cc" >&2
+  exit 1
+fi
 if ! $cc $cflags -I"$YYJSON_SRC/src" -o "$tmp/yyjson_unit" \
-    "$repo/tests/protocol/yyjson_unit.c" "$YYJSON_SRC/src/yyjson.c"; then
+    "$repo/tests/protocol/yyjson_unit.c" "$tmp/yyjson.o"; then
   echo "FAIL: yyjson unit test does not compile with $cc" >&2
   exit 1
 fi
@@ -52,7 +57,7 @@ if ! "$tmp/yyjson_unit"; then
 fi
 echo "PASS: yyjson unit test ($cc)"
 if ! $cc $cflags -I"$YYJSON_SRC/src" -o "$tmp/text_unit" \
-    "$repo/tests/protocol/text_unit.c" "$repo/src/core/text.c" "$YYJSON_SRC/src/yyjson.c" -lm; then
+    "$repo/tests/protocol/text_unit.c" "$repo/src/core/text.c" "$tmp/yyjson.o" -lm; then
   echo "FAIL: UTF-8 cleaning unit test does not compile with $cc" >&2
   exit 1
 fi
@@ -65,7 +70,7 @@ proto="$repo/tests/protocol"
 src="$repo/src"
 yyflags="-I$YYJSON_SRC/src"
 mkdir "$tmp/obj"
-for f in main sys_posix sys_files loop_posix; do
+for f in main sys_posix sys_files loop_shared loop_posix; do
   if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
     echo "FAIL: src/$f.c does not compile with $cc" >&2
     exit 1
@@ -88,13 +93,13 @@ if ! "$tmp/sys_files_unit"; then
   exit 1
 fi
 if ! $cc $cflags $yyflags -o "$tmp/runner" \
-    "$src"/core/*.c "$YYJSON_SRC/src/yyjson.c" \
+    "$src"/core/*.c "$tmp/yyjson.o" \
     "$proto/fake_backend.c" "$proto/fake_clock.c" "$proto/runner.c" -lm; then
   echo "FAIL: protocol runner does not compile with $cc" >&2
   exit 1
 fi
 if ! $cc $cflags $yyflags -DCU_RUNNER_LIVE -o "$tmp/runner-live" \
-    "$src"/core/*.c "$src/loop_posix.c" "$YYJSON_SRC/src/yyjson.c" \
+    "$src"/core/*.c "$src/loop_posix.c" "$src/loop_shared.c" "$tmp/yyjson.o" \
     "$proto/fake_backend.c" "$proto/runner.c" -lm; then
   echo "FAIL: live protocol runner does not compile with $cc" >&2
   exit 1

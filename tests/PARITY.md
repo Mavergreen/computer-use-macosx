@@ -249,6 +249,20 @@ backend, on a pipe (`runner-live --live`):
 - `eof-unhide`'s screenshot with `CU_MAVERICKS_UNHIDE_IDLE=1` and stdin held
   open for 3 s: `unhide_host` is called once, before EOF.
 
+The Mac binary runs the same core and line splitter (`src/loop_shared.c`)
+under `loop_gcd_run` (`src/mac/loop_gcd.m`): GCD sources on the main queue,
+with `CFRunLoopRun()` on the main thread. `tests/mcp-smoke.py` checks it
+without touching the desktop (no host terminal in its environment, no
+input events): EOF after the handshake exits 0; stdin from an empty file
+exits 0, and from a file whose last line has no newline answers it and
+exits 0 (kqueue reports no end of file for a regular file, so the loop
+drains one with reads instead of a read source); SIGTERM, SIGHUP and SIGINT
+0.5 s into a 5 s `wait` exit 0 within 1.5 s, without answering the wait;
+and with `CU_MAVERICKS_UNHIDE_IDLE=1`, 3 s after a `tools/call` the log
+holds one `idle for 1s:` line. The core logs every idle check that way,
+whether or not it had hidden the host, so the check sees the idle timer
+fire where nothing can be hidden.
+
 ## Desktop fixtures
 
 `tests/desktop-parity.sh` runs `tests/desktop/scenario.json` through

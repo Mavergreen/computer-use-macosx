@@ -1,6 +1,6 @@
 /* The real sys.h for the native engine, in POSIX C: the clock, sleeps that
    a stop signal ends, the log file and stdout. The stop signal itself is
-   src/loop_posix.c's; the filesystem half of sys.h (sys_home, sys_listdir)
+   src/loop_shared.c's; the filesystem half of sys.h (sys_home, sys_listdir)
    is src/sys_files.c. */
 
 #define _POSIX_C_SOURCE 200809L
@@ -35,7 +35,7 @@ double sys_now(void)
     return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
 }
 
-bool sys_stopping(void) { return loop_posix_stopping(); }
+bool sys_stopping(void) { return loop_stopping(); }
 
 /* The time left is counted down from what each nanosleep slept, not read
    from the wall clock, so a clock step neither stretches nor cuts it. */
@@ -109,9 +109,11 @@ void sys_log(const char *fmt, ...)
     fputc('\n', g_log);
 }
 
-/* One reply and its newline, to fd 1. When the client has gone (EPIPE or
-   EBADF) the session ends: the host is unhidden and the exit is 0. Any
-   other write error is logged, the host unhidden, and the exit is 1. */
+/* One reply and its newline, to fd 1. main() leaves SIGPIPE at SIG_DFL, so
+   a write to a closed pipe kills the process before EPIPE is returned, as
+   it did in Python. The EPIPE and EBADF branch ends the session with the
+   host unhidden and exit 0 where the signal is ignored or fd 1 is closed.
+   Any other write error is logged, the host unhidden, and the exit is 1. */
 void sys_write_stdout(const char *line, size_t n)
 {
     char *buf = malloc(n + 1);

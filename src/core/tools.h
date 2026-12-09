@@ -28,7 +28,7 @@ typedef struct {
     double idle_unhide;         /* seconds without a request before the host reappears */
     double last_activity;       /* sys_now() at the last tools/call */
     bool we_hid;                /* the core hid the host and has not unhidden it */
-    bool idle_failed;           /* the idle unhide failed; shutdown tries again */
+    bool idle_pending;          /* a tools/call came, and the idle check has not run since */
     bool mouse_held;            /* left_mouse_down left the button down */
     bool has_display;           /* switch_display chose a display */
     uint32_t display;           /* ... this one */

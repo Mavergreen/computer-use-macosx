@@ -6,8 +6,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <signal.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
 #include <sys/time.h>
@@ -18,32 +16,12 @@
 #include "loop.h"
 #include "sys.h"
 
-#define CHUNK 65536
 #define MAX_WAIT (7 * 24 * 3600.0)   /* longer waits are re-armed */
 
-static volatile sig_atomic_t g_stopping;
-/* The pipe's write end, which the handler reads: -1 when there is none.
-   A file descriptor fits in sig_atomic_t on every POSIX system. */
-static volatile sig_atomic_t g_wake_w = -1;
-static int g_wake_r = -1;
-
-static void on_signal(int sig)
-{
-    int saved = errno, fd = (int)g_wake_w;
-    (void)sig;
-    g_stopping = 1;
-    if (fd >= 0 && write(fd, "", 1) < 0) {
-        /* the pipe is full: a wake-up is already waiting */
-    }
-    errno = saved;
-}
-
-bool loop_posix_stopping(void) { return g_stopping != 0; }
+static int g_wake_r = -1, g_wake_w = -1;
 
 static void install(void)
 {
-    static const int sigs[] = { SIGTERM, SIGHUP, SIGINT };
-    struct sigaction sa;
     size_t i;
     int fds[2];
     if (pipe(fds) == 0) {
@@ -54,11 +32,7 @@ static void install(void)
         g_wake_r = fds[0];
         g_wake_w = fds[1];
     }
-    memset(&sa, 0, sizeof sa);
-    sigemptyset(&sa.sa_mask);
-    sa.sa_handler = on_signal;
-    sa.sa_flags = 0;   /* no SA_RESTART: select() and sleeps return early */
-    for (i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &sa, NULL);
+    loop_catch_signals(g_wake_w);
 }
 
 /* How long select() may wait: until the idle deadline, or for good. */
@@ -76,22 +50,23 @@ static struct timeval *timeout(struct timeval *tv)
 
 /* The handler stays installed, so a late signal is only recorded; it
    stops using the pipe before the pipe is closed. */
-static int finish(int status, char *buf)
+static int finish(int status, loop_lines *lines)
 {
-    int w = (int)g_wake_w;
-    free(buf);
+    loop_lines_free(lines);
     core_shutdown();
-    g_wake_w = -1;
-    if (w >= 0) close(w);
+    loop_catch_signals(-1);
+    if (g_wake_w >= 0) close(g_wake_w);
     if (g_wake_r >= 0) close(g_wake_r);
-    g_wake_r = -1;
+    g_wake_r = g_wake_w = -1;
     return status;
 }
 
 int loop_posix_run(int fd)
 {
-    char *buf = NULL, *nl;
-    size_t start = 0, len = 0, cap = 0, n;
+    loop_lines lines = { NULL, 0, 0, 0 };
+    const char *line;
+    char *space;
+    size_t n, room;
     ssize_t got;
     fd_set rd;
     struct timeval tv;
@@ -99,12 +74,9 @@ int loop_posix_run(int fd)
 
     install();
     for (;;) {
-        if (g_stopping) return finish(0, buf);
-        nl = len > start ? memchr(buf + start, '\n', len - start) : NULL;
-        if (nl) {
-            n = (size_t)(nl - (buf + start));
-            core_handle_line(buf + start, n);
-            start += n + 1;
+        if (loop_stopping()) return finish(0, &lines);
+        if (loop_lines_next(&lines, &line, &n)) {
+            core_handle_line(line, n);
             continue;
         }
         FD_ZERO(&rd);
@@ -118,33 +90,24 @@ int loop_posix_run(int fd)
         if (ready < 0) {
             if (errno == EINTR) continue;
             sys_log("waiting for input failed: %s", strerror(errno));
-            return finish(1, buf);
+            return finish(1, &lines);
         }
         if (ready == 0) {
             core_idle_fire();
             continue;
         }
         if (!FD_ISSET(fd, &rd)) continue;   /* only the wake-up pipe */
-        if (start) {
-            memmove(buf, buf + start, len - start);
-            len -= start;
-            start = 0;
-        }
-        if (cap - len < CHUNK) {
-            cap = cap ? cap * 2 : 2 * CHUNK;
-            buf = realloc(buf, cap);
-            if (!buf) abort();
-        }
-        got = read(fd, buf + len, CHUNK);
+        space = loop_lines_space(&lines, &room);
+        got = read(fd, space, room);
         if (got < 0) {
             if (errno == EINTR) continue;
             sys_log("reading input failed: %s", strerror(errno));
-            return finish(1, buf);
+            return finish(1, &lines);
         }
         if (got == 0) {
-            if (len > start) core_handle_line(buf + start, len - start);
-            return finish(0, buf);
+            if (loop_lines_rest(&lines, &line, &n)) core_handle_line(line, n);
+            return finish(0, &lines);
         }
-        len += (size_t)got;
+        loop_lines_added(&lines, (size_t)got);
     }
 }

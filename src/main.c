@@ -1,5 +1,5 @@
 /* The computer-use-macosx executable: the Mac backend and the core
-   (src/core), on src/loop_posix.c's main loop over stdin. */
+   (src/core), on src/mac/loop_gcd.m's main loop over stdin. */
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -55,5 +55,5 @@ int main(int argc, char **argv)
     sys_log("started pid=%d argv=%s", (int)getpid(), args);
     free(args);
     core_init(&env);
-    return loop_posix_run(0);
+    return loop_gcd_run();
 }
