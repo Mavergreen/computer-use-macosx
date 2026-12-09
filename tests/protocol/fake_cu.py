@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# platform: macOS-only -- run by protocol-record-test.sh with Mavericks' system python2.7
 """Fake cu_actions backend for recording the Python engine's protocol behavior.
 
 Defines every cu_actions name that mcp_server.py touches, each with

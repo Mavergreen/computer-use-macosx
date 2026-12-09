@@ -1,7 +1,14 @@
 #!/usr/bin/python2.7
 # -*- coding: utf-8 -*-
 # platform: macOS-only -- imports the real cu_actions, which needs Mavericks' system PyObjC
-"""Record the pure helpers of the real cu_actions.py into logic-expected.json.
+"""record-logic.py SOURCE_DIR -- record the pure helpers of the real cu_actions.py
+into logic-expected.json.
+
+SOURCE_DIR holds cu_actions.py as it was at the reference commit in
+tests/protocol/REFERENCE, never from src/, which no longer has it:
+
+  mkdir -p "$dir" && git show "$(cat tests/protocol/REFERENCE):src/cu_actions.py" > "$dir/cu_actions.py"
+  (ulimit -v 2000000; /usr/bin/python2.7 tests/backend/record-logic.py "$dir") > tests/backend/logic-expected.json
 
 Run it under a memory limit (ulimit -v 2000000). key()'s range(max(1,
 int(repeat))) is only recorded for repeats that fail before allocating a list,
@@ -18,8 +25,9 @@ import json
 import os
 import sys
 
-here = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(here)), "src"))
+if len(sys.argv) != 2:
+    sys.exit("usage: record-logic.py SOURCE_DIR")
+sys.path.insert(0, os.path.abspath(sys.argv[1]))
 import cu_actions as cu  # noqa: E402
 
 TEXTS = [

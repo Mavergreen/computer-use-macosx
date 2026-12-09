@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# platform: macOS-only -- run by protocol-record-test.sh with Mavericks' system python2.7
 """record.py SOURCE_DIR SCENARIO OUT -- record the Python engine (python2.7).
 
 Imports SOURCE_DIR/mcp_server.py against fake_cu (never the real cu_actions),

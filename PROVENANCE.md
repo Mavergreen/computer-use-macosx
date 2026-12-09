@@ -11,4 +11,8 @@ On December 2, 2026, the files served at https://mavericksforever.com/claude/com
 
 ## Changes after import
 
-The package adds its own launcher and identifies itself as `computer-use-macosx` in the MCP initialize reply. The server’s hosting-terminal messages refer to the client session so the same messages apply to Claude Code and Codex.
+The package identifies itself as `computer-use-macosx` in the MCP initialize reply. The server’s hosting-terminal messages refer to the client session so the same messages apply to Claude Code and Codex.
+
+## Native translation
+
+The package no longer ships the Python files. The native engine translates them as they stood at commit `3e2b22a1ee261fbf57bb52c52f81cffbdab0f22e`, the reference recorded in `tests/protocol/REFERENCE`: `src/server.c` translates `mcp_server.py` and `src/mac/cu_actions.m` translates `cu_actions.py`, function by function, and each translated function carries a `port:` comment naming the Python function it comes from. The Python files remain in this repository's history at that commit, where the protocol and backend recorders read them to check that the native engine still matches.

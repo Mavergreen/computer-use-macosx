@@ -1,6 +1,6 @@
 # Desktop acceptance
 
-Run this checklist with authenticated Claude Code and Codex sessions in a disposable, logged-in Mac OS X 10.9.5 guest. The release workflow’s on-target job checks the installed package and MCP handshake. This checklist covers both clients’ model-driven desktop behavior.
+Run this checklist with authenticated Claude Code and Codex sessions in a disposable, logged-in Mac OS X 10.9.5 guest. The release workflow’s on-target job checks the installed package, the MCP handshake and the scripted desktop scenario in `tests/desktop-parity.sh`. This checklist covers both clients’ model-driven desktop behavior.
 
 1. Download the published package or the `computer-use-macosx-dist` artifact for the commit you want to test. Record the release tag or workflow run and commit, the package SHA-256 from `shasum -a 256`, the guest’s OS version, and both client versions. Install that package in the guest.
 2. For each client, explicitly configure the installed `computer-use-macosx` executable. Record successful initialization and tool listing. If Claude Code also loads the older managed server, verify the tool names in the interaction log use the new server namespace.
