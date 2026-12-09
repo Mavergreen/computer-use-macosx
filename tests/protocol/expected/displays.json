@@ -86,5 +86,6 @@
 ["parse_modifiers", {"text": ""}],
 ["left_click", {"flags": 0, "x": 1599, "y": 1599}]
 ],
-"exit": 0
+"exit": 0,
+"before_task4": {"calls": 0, "stdout": 1}
 }

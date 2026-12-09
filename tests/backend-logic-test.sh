@@ -28,7 +28,7 @@ if ! $cc -o "$tmp/probe" "$tmp/probe.c" >/dev/null 2>&1; then
   exit 77
 fi
 src="$repo/src"
-if ! $cc -Wall -Werror -fno-objc-arc -o "$tmp/logic" \
+if ! $cc -Wall -Werror -fno-objc-arc -DCU_LEGACY_BACKEND -o "$tmp/logic" \
     "$src/json.c" "$src/py.c" "$src/b64.c" "$src/sys_posix.c" "$src/mac/cu_actions.m" \
     "$repo/tests/backend/logic_test.c" \
     -framework AppKit -framework ApplicationServices -framework Foundation -lm; then

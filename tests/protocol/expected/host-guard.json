@@ -133,5 +133,6 @@
 ["left_click", {"flags": 0, "x": 500, "y": 500}],
 ["unhide_host", {"bundle_id": null}]
 ],
-"exit": 0
+"exit": 0,
+"before_task4": {"calls": 0, "stdout": 1}
 }

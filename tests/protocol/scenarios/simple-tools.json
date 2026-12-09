@@ -7,10 +7,9 @@
  "~/Applications": []
 },
 "canned": {
- "open_application": [{"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"activated": true, "launched": true}, {"launched": false}, {"note": 5, "activated": false, "launched": true}, {"note": null, "activated": false, "launched": true}, {"note": "x", "activated": false, "launched": true}, {"activated": false, "launched": true}, "s", null, {"note": [1], "activated": 0, "launched": true}],
- "list_running_applications": [[{"bundleId": "a"}, {"bundleId": "\u00e9"}], [{"x": 1}], [], "ab", {"bundleId": 1}, {"raise": ["RuntimeError", "boom"]}, [{"x": 2, "bundleId": 1.5}, {"bundleId": null}, {"bundleId": [true]}]],
- "read_clipboard": [null],
- "cursor_position": [{"y": 8, "x": 7}, {}, {"raise": ["RuntimeError", "no cursor"]}],
+ "open_application": [{"activated": true, "launched": true}, {"note": "x", "activated": false, "launched": true}, {"activated": false, "launched": true}, {"launched": false}],
+ "list_running_applications": [[{"localizedName": "A", "pid": 101, "isActive": true, "bundleId": "a"}, {"localizedName": "\u00c9", "pid": 102, "isActive": false, "bundleId": "\u00e9"}], [], {"raise": ["RuntimeError", "boom"]}],
+ "cursor_position": [{"y": 8, "x": 7}, {"raise": ["RuntimeError", "no cursor"]}],
  "left_mouse_up": [null, null, {"raise": ["RuntimeError", "stuck"]}]
 },
 "input": [
@@ -66,6 +65,10 @@
  "{\"jsonrpc\":\"2.0\",\"id\":49,\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"duration\":\"-nan\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":50,\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"duration\":[]}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":51,\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"duration\":99.9999}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":60,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Caf\u00e9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":64,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Nx\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":65,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Ndefault\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":62,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Missing\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":52,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":5}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":53,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":[1,\"\u00e9\"]}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":54,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":1.5}}}",
@@ -74,22 +77,10 @@
  "{\"jsonrpc\":\"2.0\",\"id\":57,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":true}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":58,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":100000000000000000000}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":59,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":{\"k\":\"v\"}}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":60,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Caf\u00e9\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":61,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":2.5}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":62,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"N5\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":63,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Nnull\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":64,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Nx\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":65,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Ndefault\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":66,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"S\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":67,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"None\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":68,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Act0\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":69,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":70,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":71,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":72,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":73,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":74,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":75,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":76,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"tools/call\",\"params\":{\"name\":\"write_clipboard\",\"arguments\":{\"text\":5}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":78,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
@@ -103,7 +94,6 @@
  "{\"jsonrpc\":\"2.0\",\"id\":86,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_down\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":87,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_down\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":88,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_up\",\"arguments\":{}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":89,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_down\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":90,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_down\",\"arguments\":{}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_down\",\"arguments\":5}}",
  "{\"jsonrpc\":\"2.0\",\"id\":92,\"method\":\"tools/call\",\"params\":{\"name\":\"left_mouse_up\",\"arguments\":{}}}",
@@ -164,5 +154,5 @@
  "{\"jsonrpc\":\"2.0\",\"id\":[],\"method\":\"tools/call\",\"params\":{\"name\":\"hold_key\",\"arguments\":{\"text\":\"x\",\"duration\":\"\u00c3\u00a9\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":{},\"method\":\"tools/call\",\"params\":{\"name\":\"hold_key\",\"arguments\":{\"text\":\"x\",\"duration\":\"\u00c3\u00a9\"}}}"
 ],
-"exemptions": ["Log file: the free-form \"tool error\" and \"parse error\" lines are not recorded."]
+"exemptions": ["Log file: the free-form \"tool error\" and \"parse error\" lines are not recorded.", "Desktop effect of non-string text arguments: the backend gets the text the reply quotes, where Python's raised on a desktop."]
 }

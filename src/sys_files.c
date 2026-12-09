@@ -1,6 +1,7 @@
-/* The filesystem half of the real sys.h: what mcp_server.py takes from
-   os.path.expanduser and os.listdir. tests/protocol's runner-live links the
-   fake backend's versions instead of this file. */
+/* The filesystem half of the real sys.h: the home directory and the names
+   in a directory. sys_listdir_jv is os.listdir for src/server.c, until Task
+   5 removes it. tests/protocol's runner-live links the fake backend's
+   versions instead of this file. */
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -95,8 +96,9 @@ static jv *name_str(const char *name)
     return v;
 }
 
-/* port: mcp_server._installed_apps (os.listdir) */
-jv *sys_listdir(const char *path)
+/* port: mcp_server._installed_apps (os.listdir), for src/server.c */
+jv *sys_listdir_jv(const char *path);
+jv *sys_listdir_jv(const char *path)
 {
     DIR *d = opendir(path);
     struct dirent *ent;
@@ -108,5 +110,33 @@ jv *sys_listdir(const char *path)
         jv_arr_push(names, name_str(ent->d_name));
     }
     closedir(d);
+    return names;
+}
+
+char **sys_listdir(const char *path, size_t *count)
+{
+    DIR *d = opendir(path);
+    struct dirent *ent;
+    char **names = NULL;
+    size_t n = 0, cap = 0;
+    if (!d) return NULL;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 16;
+            names = realloc(names, cap * sizeof *names);
+            if (!names) abort();
+        }
+        names[n] = malloc(strlen(ent->d_name) + 1);
+        if (!names[n]) abort();
+        strcpy(names[n], ent->d_name);
+        n++;
+    }
+    closedir(d);
+    if (!names) {
+        names = malloc(sizeof *names);
+        if (!names) abort();
+    }
+    *count = n;
     return names;
 }

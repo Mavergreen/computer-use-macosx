@@ -18,9 +18,8 @@ void sys_exit_if_stopped(void);
    sys_home() in the engine. Returns 1 when the open fails, as the import
    would raise. */
 int sys_open_log(const char *home);
-/* send()'s write of one reply line and its newline to fd 1. EPIPE or EBADF:
-   _unhide_on_exit() and _exit(0). Any other error escapes main(): unhide
-   and exit 1. */
-void sys_write_stdout(const char *line, size_t n);
+/* sys.h's sys_write_stdout, here, is send()'s write of one reply line and its
+   newline to fd 1. EPIPE or EBADF: _unhide_on_exit() and _exit(0). Any other
+   error escapes main(): unhide and exit 1. */
 
 #endif

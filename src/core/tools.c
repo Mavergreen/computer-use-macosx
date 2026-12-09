@@ -1,0 +1,878 @@
+/* The tools: their descriptions and schemas for tools/list, and the ones
+   that need no screen coordinates. Task 4 brings the rest. */
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../backend.h"
+#include "../sys.h"
+#include "args.h"
+#include "text.h"
+#include "tools.h"
+
+#define EM_DASH "\xe2\x80\x94"
+
+/* ---- JSON as text inside a result ------------------------------------------
+   request_access and list_granted_applications answer with JSON in their
+   text, laid out as clients have always seen it: ", " and ": " between
+   items, ASCII only, and floats in their shortest form ("1e+16"). */
+
+static void json_string(text *t, const char *s, size_t n)
+{
+    size_t i = 0;
+    text_put(t, "\"", 1);
+    while (i < n) {
+        unsigned c = utf8_next(s, n, &i);
+        switch (c) {
+        case '"': text_puts(t, "\\\""); break;
+        case '\\': text_puts(t, "\\\\"); break;
+        case '\n': text_puts(t, "\\n"); break;
+        case '\r': text_puts(t, "\\r"); break;
+        case '\t': text_puts(t, "\\t"); break;
+        case '\b': text_puts(t, "\\b"); break;
+        case '\f': text_puts(t, "\\f"); break;
+        default:
+            if (c >= 0x20 && c < 0x7F) {
+                char ch = (char)c;
+                text_put(t, &ch, 1);
+            } else if (c >= 0x10000) {
+                c -= 0x10000;
+                text_putf(t, "\\u%04x\\u%04x", 0xD800 + (c >> 10), 0xDC00 + (c & 0x3FF));
+            } else {
+                text_putf(t, "\\u%04x", c);
+            }
+        }
+    }
+    text_put(t, "\"", 1);
+}
+
+/* Values nested deeper than TEXT_MAX_DEPTH are refused rather than written,
+   so that the recursion stays well inside the stack. */
+static bool json_value(text *t, yyjson_val *v, int depth)
+{
+    yyjson_val *item, *key;
+    yyjson_arr_iter ai;
+    yyjson_obj_iter oi;
+    bool first = true;
+    if (depth > TEXT_MAX_DEPTH) return false;
+    switch (yyjson_get_type(v)) {
+    case YYJSON_TYPE_NULL: text_puts(t, "null"); break;
+    case YYJSON_TYPE_BOOL: text_puts(t, yyjson_get_bool(v) ? "true" : "false"); break;
+    case YYJSON_TYPE_NUM:
+        if (yyjson_is_uint(v)) text_putf(t, "%llu", (unsigned long long)yyjson_get_uint(v));
+        else if (yyjson_is_sint(v)) text_putf(t, "%lld", (long long)yyjson_get_sint(v));
+        else text_float(t, yyjson_get_real(v), 0, 16, "Infinity", "NaN");
+        break;
+    case YYJSON_TYPE_RAW:   /* an integer beyond 64 bits, or a float beyond a double */
+        if (strpbrk(yyjson_get_raw(v), ".eEnNiI")) text_float(t, strtod(yyjson_get_raw(v), NULL), 0, 16, "Infinity", "NaN");
+        else text_puts(t, yyjson_get_raw(v));
+        break;
+    case YYJSON_TYPE_STR: json_string(t, yyjson_get_str(v), yyjson_get_len(v)); break;
+    case YYJSON_TYPE_ARR:
+        text_put(t, "[", 1);
+        yyjson_arr_iter_init(v, &ai);
+        while ((item = yyjson_arr_iter_next(&ai)) != NULL) {
+            if (!first) text_puts(t, ", ");
+            first = false;
+            if (!json_value(t, item, depth + 1)) return false;
+        }
+        text_put(t, "]", 1);
+        break;
+    case YYJSON_TYPE_OBJ:
+        text_put(t, "{", 1);
+        yyjson_obj_iter_init(v, &oi);
+        while ((key = yyjson_obj_iter_next(&oi)) != NULL) {
+            if (!first) text_puts(t, ", ");
+            first = false;
+            json_value(t, key, depth + 1);
+            text_puts(t, ": ");
+            if (!json_value(t, yyjson_obj_iter_get_val(key), depth + 1)) return false;
+        }
+        text_put(t, "}", 1);
+        break;
+    default: text_puts(t, "null"); break;
+    }
+    return true;
+}
+
+/* ---- Replies -------------------------------------------------------------- */
+
+void out_text_n(tool_out *out, const char *s, size_t n)
+{
+    yyjson_mut_val *item = yyjson_mut_obj(out->doc);
+    yyjson_mut_obj_add_str(out->doc, item, "type", "text");
+    yyjson_mut_obj_add_strncpy(out->doc, item, "text", s, n);
+    yyjson_mut_arr_append(out->content, item);
+}
+
+void out_text(tool_out *out, const char *s) { out_text_n(out, s, strlen(s)); }
+
+void out_error_n(tool_out *out, const char *s, size_t n)
+{
+    out_text_n(out, s, n);
+    out->is_error = true;
+}
+
+void out_error(tool_out *out, const char *fmt, ...)
+{
+    text t = { NULL, 0, 0 };
+    va_list ap;
+    va_start(ap, fmt);
+    text_vputf(&t, fmt, ap);
+    va_end(ap);
+    out_error_n(out, t.s ? t.s : "", t.n);
+    free(t.s);
+}
+
+/* ---- The host terminal -----------------------------------------------------
+   The terminal hosting the client session must never receive the model's
+   input. The core hides it before acting, and refuses to act when it is in
+   front or under the pointer. */
+
+static const char *host(void)
+{
+    const char *h = cu_host_bundle();
+    return h && *h ? h : NULL;
+}
+
+/* The host's name for people, or its bundle id. */
+static bool host_name(char **name, cu_error *err)
+{
+    if (!cu_host_display_name(name, err)) return false;
+    if (!**name) {
+        free(*name);
+        *name = malloc(strlen(host()) + 1);
+        if (!*name) abort();
+        strcpy(*name, host());
+    }
+    return true;
+}
+
+/* Refuses, as an isError result, when the host has keyboard focus. */
+static bool focus_blocked(tool_out *out, bool *blocked, cu_error *err)
+{
+    char *front, *name;
+    *blocked = false;
+    if (!host()) return true;
+    if (!cu_frontmost_bundle(&front, err)) return false;
+    *blocked = strcmp(front, host()) == 0;
+    free(front);
+    if (!*blocked) return true;
+    if (!host_name(&name, err)) return false;
+    out_error(out, "\"%s\" is not in the allowed applications and is currently in front. "
+                   "It is the terminal hosting this client session, so this input would be "
+                   "delivered to the client session itself. Bring your target application to "
+                   "the front first (e.g. with open_application), then retry.", name);
+    free(name);
+    return true;
+}
+
+/* Refuses, as an isError result, when the host's window is at the point. */
+static bool point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
+{
+    char *name;
+    *blocked = false;
+    if (!host()) return true;
+    if (!cu_host_window_at_point(x, y, blocked, err)) return false;
+    if (!*blocked) return true;
+    if (!host_name(&name, err)) return false;
+    out_error(out, "%s at these coordinates would land on \"%s\", which is not in the allowed "
+                   "applications " EM_DASH " it is the terminal hosting this client session, "
+                   "auto-hidden in screenshots but still on screen at that location. To interact "
+                   "with what the screenshot shows there, bring the target application forward "
+                   "with open_application, take a fresh screenshot, and retry.", action, name);
+    free(name);
+    return true;
+}
+
+/* Hides the host. *appeared: it was on screen and this call hid it. */
+static bool hide_host(bool *appeared, cu_error *err)
+{
+    const char *ids[1];
+    cu_window *wins;
+    size_t n, i;
+    bool visible = false, hidden;
+    cu_error ignored;
+    if (appeared) *appeared = false;
+    if (!host()) return true;
+    ids[0] = host();
+    if (cu_list_window_locations(ids, 1, &wins, &n, &ignored)) {
+        for (i = 0; i < n; i++) {
+            if (wins[i].layer == 0) visible = true;
+            free(wins[i].bundle_id);
+            free(wins[i].owner_name);
+            free(wins[i].title);
+        }
+        free(wins);
+    } else {
+        visible = true;   /* hiding twice is harmless */
+    }
+    if (!cu_hide_host(&hidden, err)) return false;
+    if (hidden) g_session.we_hid = true;
+    if (visible) sys_sleep(0.15);   /* let the window server redraw without it */
+    if (appeared) *appeared = visible && hidden;
+    return true;
+}
+
+/* The focus check, then the hide: what every keyboard tool does first. */
+static bool before_input(tool_out *out, bool *blocked, cu_error *err)
+{
+    if (!focus_blocked(out, blocked, err)) return false;
+    if (*blocked) return true;
+    return hide_host(NULL, err);
+}
+
+/* ---- The tools ------------------------------------------------------------ */
+
+static bool t_request_access(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    yyjson_val *apps = arg_get(args, "apps"), *item;
+    yyjson_arr_iter ai;
+    yyjson_obj_iter oi;
+    text t = { NULL, 0, 0 };
+    bool first = true;
+    size_t i, start;
+    text_puts(&t, "{\"note\": \"Mavericks port: no per-app enforcement; all apps auto-granted.\", \"granted\": [");
+#define GRANT(write)                                    \
+    do {                                                \
+        if (!first) text_puts(&t, ", ");                    \
+        first = false;                                  \
+        text_puts(&t, "{\"tier\": \"full\", \"app\": ");    \
+        if (!(write)) goto too_deep;                    \
+        text_puts(&t, "}");                                 \
+    } while (0)
+    if (apps && value_truthy(apps)) {
+        if (yyjson_is_arr(apps)) {
+            yyjson_arr_iter_init(apps, &ai);
+            while ((item = yyjson_arr_iter_next(&ai)) != NULL) GRANT(json_value(&t, item, 1));
+        } else if (yyjson_is_obj(apps)) {
+            yyjson_obj_iter_init(apps, &oi);
+            while ((item = yyjson_obj_iter_next(&oi)) != NULL) GRANT(json_value(&t, item, 1));
+        } else if (yyjson_is_str(apps)) {
+            /* One app per character, as a string has always been read. */
+            const char *s = yyjson_get_str(apps);
+            size_t n = yyjson_get_len(apps);
+            for (i = 0; i < n;) {
+                start = i;
+                utf8_next(s, n, &i);
+                GRANT((json_string(&t, s + start, i - start), true));
+            }
+        } else {
+            free(t.s);
+            cu_error_set(err, "apps must be a list of application names");
+            return false;
+        }
+    }
+#undef GRANT
+    text_puts(&t, "], \"screenshotFiltering\": \"none\", \"denied\": []}");
+    out_text(out, t.s);
+    free(t.s);
+    return true;
+too_deep:
+    free(t.s);
+    cu_error_set(err, "apps is nested more than %d levels deep", TEXT_MAX_DEPTH);
+    return false;
+}
+
+/* What type types: a string as it is. A list types its leading items that
+   are each one character of the Basic Multilingual Plane, up to the first
+   that is not, and an object types nothing; either counts as many
+   characters as it has items. */
+static bool t_type(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    yyjson_val *v = arg_get(args, "text"), *item;
+    yyjson_arr_iter it;
+    text t = { NULL, 0, 0 };
+    const char *s = NULL;
+    size_t n = 0, count = 0, i;
+    bool blocked = false, ok;
+    char msg[64];
+    if (yyjson_is_arr(v) || yyjson_is_obj(v)) {
+        count = yyjson_is_arr(v) ? yyjson_arr_size(v) : yyjson_obj_size(v);
+        text_put(&t, "", 0);
+        if (yyjson_is_arr(v)) {
+            yyjson_arr_iter_init(v, &it);
+            while ((item = yyjson_arr_iter_next(&it)) != NULL) {
+                if (!yyjson_is_str(item) || (n = yyjson_get_len(item)) == 0) break;
+                i = 0;
+                if (utf8_next(yyjson_get_str(item), n, &i) > 0xFFFF || i != n) break;
+                text_put(&t, yyjson_get_str(item), n);
+            }
+        }
+    } else if (arg_string(args, "text", &s, &n, err) == ARG_OK) {
+        count = utf8_count(s, n);
+        text_put(&t, s, n);
+    } else {
+        return false;
+    }
+    ok = before_input(out, &blocked, err) && (blocked || cu_type_text(t.s, t.n, err));
+    free(t.s);
+    if (!ok) return false;
+    if (blocked) return true;
+    snprintf(msg, sizeof msg, "Typed %lu grapheme(s).", (unsigned long)count);
+    out_text(out, msg);
+    return true;
+}
+
+#define MAX_REPEAT 1000
+
+static bool t_key(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    char *combo = NULL;
+    size_t n = 0;
+    int64_t repeat = 1;
+    bool blocked = false, ok;
+    /* The arguments are read in the order clients have always seen them
+       named when both are wrong. */
+    if (arg_int(args, "repeat", &repeat, err) == ARG_BAD) return false;
+    if (arg_text(args, "text", &combo, &n, err) != ARG_OK) return false;
+    if (repeat > MAX_REPEAT) {
+        free(combo);
+        cu_error_set(err, "repeat must be at most %d, not %lld", MAX_REPEAT, (long long)repeat);
+        return false;
+    }
+    if (repeat < -2147483647) repeat = -2147483647;   /* anything below 1 presses once */
+    ok = before_input(out, &blocked, err) && (blocked || cu_key(combo, n, (int)repeat, err));
+    free(combo);
+    if (!ok) return false;
+    if (!blocked) out_text(out, "Key pressed.");
+    return true;
+}
+
+static bool t_hold_key(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    char *combo = NULL;
+    size_t n = 0;
+    double seconds = 0;
+    bool blocked = false, ok;
+    if (arg_number(args, "duration", &seconds, err) != ARG_OK) return false;
+    if (arg_text(args, "text", &combo, &n, err) != ARG_OK) return false;
+    seconds = seconds > 0 ? seconds : 0;      /* and NaN is 0 */
+    seconds = seconds < 100 ? seconds : 100;
+    ok = before_input(out, &blocked, err) && (blocked || cu_hold_key(combo, n, seconds, err));
+    free(combo);
+    if (!ok) return false;
+    if (!blocked) out_text(out, "Key held.");
+    return true;
+}
+
+static bool t_wait(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    yyjson_val *v = arg_get(args, "duration");
+    double seconds;
+    char msg[64];
+    if (!v) {
+        cu_error_set(err, "duration is required");
+        return false;
+    }
+    if (!value_to_number(v, &seconds) || isnan(seconds)) {
+        out_error(out, "duration must be a number");
+        return true;
+    }
+    if (seconds < 0) {
+        out_error(out, "duration must be non-negative");
+        return true;
+    }
+    if (seconds > 100) {
+        out_error(out, "duration is too long. Duration is in seconds.");
+        return true;
+    }
+    if (!cu_wait((int64_t)(seconds * 1000), err)) return false;
+    snprintf(msg, sizeof msg, "Waited %gs.", seconds);
+    out_text(out, msg);
+    return true;
+}
+
+static bool t_open_application(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    char *app = NULL;
+    size_t n = 0;
+    cu_launch r;
+    text t = { NULL, 0, 0 };
+    if (arg_text(args, "app", &app, &n, err) != ARG_OK) return false;
+    if (!cu_open_application(app, n, &r, err)) {
+        free(app);
+        return false;
+    }
+    if (!r.launched) {
+        text_puts(&t, "Could not open \"");
+        text_put(&t, app, n);
+        text_puts(&t, "\". Check the name or bundle id " EM_DASH " installed apps are listed in the "
+                      "request_access schema.");
+        out_error_n(out, t.s, t.n);
+    } else {
+        text_puts(&t, "Opened \"");
+        text_put(&t, app, n);
+        text_puts(&t, "\".");
+        if (!r.activated) {
+            text_puts(&t, " ");
+            text_puts(&t, r.note ? r.note : "Not yet confirmed frontmost; verify with a screenshot before typing.");
+        }
+        out_text_n(out, t.s, t.n);
+    }
+    free(t.s);
+    free(app);
+    free(r.note);
+    return true;
+}
+
+/* Whitespace around a display name: Unicode 5.2's White_Space characters,
+   and U+001C to U+001F. */
+static bool strip_space(unsigned c)
+{
+    return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 ||
+           c == 0x1680 || c == 0x180E || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 ||
+           c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+
+static void strip(const char **s, size_t *n)
+{
+    size_t i = 0, end = *n, k;
+    while (i < *n) {
+        k = i;
+        if (!strip_space(utf8_next(*s, *n, &k))) break;
+        i = k;
+    }
+    while (end > i) {
+        k = end - 1;
+        while (k > i && ((unsigned char)(*s)[k] & 0xC0) == 0x80) k--;
+        {
+            size_t j = k;
+            if (!strip_space(utf8_next(*s, *n, &j))) break;
+        }
+        end = k;
+    }
+    *s += i;
+    *n = end - i;
+}
+
+/* Whether text is s, ignoring case for the characters a display name can
+   hold: ASCII letters, and U+0130, which lowers to "i". */
+static bool same_nocase(const char *text, size_t n, const char *s)
+{
+    size_t i = 0;
+    for (; *s; s++) {
+        char c;
+        if (i + 1 < n && (unsigned char)text[i] == 0xC4 && (unsigned char)text[i + 1] == 0xB0) {
+            c = 'i';
+            i += 2;
+        } else if (i < n) {
+            c = text[i++];
+            if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        } else {
+            return false;
+        }
+        if (c != *s) return false;
+    }
+    return i == n;
+}
+
+static bool t_switch_display(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    const char *name;
+    size_t n, count, i;
+    cu_display *displays;
+    char label[32], id[16];
+    if (arg_string(args, "display", &name, &n, err) != ARG_OK) return false;
+    strip(&name, &n);
+    if (same_nocase(name, n, "auto")) {
+        g_session.has_display = false;
+        out_text(out, "Returned to automatic monitor selection. Call screenshot to continue.");
+        return true;
+    }
+    if (!cu_list_displays(&displays, &count, err)) return false;
+    for (i = 0; i < count; i++) {
+        snprintf(label, sizeof label, "display %lu", (unsigned long)displays[i].id);
+        snprintf(id, sizeof id, "%lu", (unsigned long)displays[i].id);
+        if (same_nocase(name, n, label) || same_nocase(name, n, id)) {
+            char msg[96];
+            g_session.has_display = true;
+            g_session.display = displays[i].id;
+            snprintf(msg, sizeof msg, "Switched to monitor \"%s\". Call screenshot to see it.", label);
+            out_text(out, msg);
+            free(displays);
+            return true;
+        }
+    }
+    {
+        text t = { NULL, 0, 0 };
+        text_puts(&t, "No monitor named \"");
+        text_put(&t, name, n);
+        text_puts(&t, "\". Attached monitors: ");
+        for (i = 0; i < count; i++) text_putf(&t, "%s\"display %lu\"", i ? ", " : "", (unsigned long)displays[i].id);
+        text_puts(&t, ".");
+        out_error_n(out, t.s, t.n);
+        free(t.s);
+    }
+    free(displays);
+    return true;
+}
+
+static bool t_list_granted_applications(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    cu_app *apps;
+    size_t n, i;
+    text t = { NULL, 0, 0 };
+    (void)args;
+    if (!cu_list_running_applications(&apps, &n, err)) return false;
+    text_puts(&t, "{\n  \"note\": \"Mavericks port: every running app reported as granted.\", \n"
+              "  \"grantFlags\": {\n    \"systemKeyCombos\": true, \n    \"clipboardWrite\": true, \n"
+              "    \"clipboardRead\": true\n  }, \n  \"granted\": [");
+    for (i = 0; i < n; i++) {
+        text_puts(&t, i ? ", \n    {\n" : "\n    {\n");
+        text_puts(&t, "      \"tier\": \"full\", \n      \"app\": ");
+        json_string(&t, apps[i].bundle_id, strlen(apps[i].bundle_id));
+        text_puts(&t, "\n    }");
+        free(apps[i].bundle_id);
+        free(apps[i].localized_name);
+    }
+    free(apps);
+    text_puts(&t, n ? "\n  ], \n" : "], \n");
+    text_puts(&t, "  \"screenshotFiltering\": \"none\", \n  \"coordinateMode\": \"pixels\"\n}");
+    out_text(out, t.s);
+    free(t.s);
+    return true;
+}
+
+static bool t_read_clipboard(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    char *s = NULL;
+    size_t n = 0;
+    (void)args;
+    if (!cu_read_clipboard(&s, &n, err)) return false;
+    out_text_n(out, s, n);
+    free(s);
+    return true;
+}
+
+/* null empties the clipboard. */
+static bool t_write_clipboard(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    char *s = NULL;
+    size_t n = 0;
+    bool ok;
+    if (yyjson_is_null(arg_get(args, "text"))) {
+        if (!cu_write_clipboard("", 0, err)) return false;
+    } else {
+        if (arg_text(args, "text", &s, &n, err) != ARG_OK) return false;
+        ok = cu_write_clipboard(s, n, err);
+        free(s);
+        if (!ok) return false;
+    }
+    out_text(out, "Clipboard written.");
+    return true;
+}
+
+static bool t_left_mouse_down(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    cu_point p;
+    bool blocked;
+    (void)args;
+    if (!focus_blocked(out, &blocked, err)) return false;
+    if (blocked) return true;
+    if (g_session.mouse_held) {
+        out_error(out, "The left mouse button is already held. Call left_mouse_up to release it first.");
+        return true;
+    }
+    if (!hide_host(NULL, err)) return false;
+    if (!cu_cursor_position(&p, err)) return false;
+    if (!point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
+    if (blocked) return true;
+    if (!cu_left_mouse_down(err)) return false;
+    g_session.mouse_held = true;
+    out_text(out, "Mouse button pressed.");
+    return true;
+}
+
+static bool t_left_mouse_up(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    /* Never refused: a button left down is worse than a stray release. */
+    (void)args;
+    if (!cu_left_mouse_up(err)) return false;
+    g_session.mouse_held = false;
+    out_text(out, "Mouse button released.");
+    return true;
+}
+
+/* Task 4 brings the tools that take screen coordinates, the captures and
+   the batch. */
+static bool not_yet(yyjson_val *args, tool_out *out, cu_error *err)
+{
+    (void)args;
+    (void)out;
+    cu_error_set(err, "this tool is not available yet");
+    return false;
+}
+
+#define t_screenshot not_yet
+#define t_zoom not_yet
+#define t_left_click not_yet
+#define t_double_click not_yet
+#define t_triple_click not_yet
+#define t_right_click not_yet
+#define t_middle_click not_yet
+#define t_scroll not_yet
+#define t_left_click_drag not_yet
+#define t_mouse_move not_yet
+#define t_cursor_position not_yet
+#define t_computer_batch not_yet
+
+/* ---- The table ------------------------------------------------------------ */
+
+static const tool_def TOOLS[] = {
+    {"request_access", t_request_access,
+     "Request user permission to control a set of applications for this session. Must "
+     "be called before any other tool in this server. Call this again mid-session to add "
+     "more apps; previously granted apps remain granted. Returns the granted apps, denied "
+     "apps, and screenshot filtering capability. (Mavericks port: there is no approval "
+     "dialog \xe2\x80\x94 every requested app is granted immediately.)",
+     "{\"type\":\"object\",\"properties\":{\"apps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Application "
+     "display names (e.g. \\\"Slack\\\", \\\"Calendar\\\") or bundle identifiers (e.g. "
+     "\\\"com.tinyspeck.slackmacgap\\\"). Display names are resolved case-insensitively "
+     "against installed apps.\"},\"reason\":{\"type\":\"string\",\"description\":\"One-sentence "
+     "explanation of why access is needed. Explain the task, not the mechanism.\"},\"clipboardRead\":{\"type\":\"boolean\",\"description\":\"Also "
+     "request permission to read the user's clipboard.\"},\"clipboardWrite\":{\"type\":\"boolean\",\"description\":\"Also "
+     "request permission to write the user's clipboard.\"},\"systemKeyCombos\":{\"type\":\"boolean\",\"description\":\"Also "
+     "request permission to send system-level key combos (quit app, switch app, lock screen).\"}},\"required\":[\"apps\",\"reason\"]}"},
+    {"screenshot", t_screenshot,
+     "Take a screenshot of the primary display. On this platform, screenshots are NOT "
+     "filtered \xe2\x80\x94 all open windows are visible, and input actions targeting "
+     "apps not in the session allowlist (on this platform: only the terminal hosting this "
+     "client session) are rejected. That terminal is hidden during capture and stays hidden "
+     "while actions run, so the screen you act on matches this image; it reappears on "
+     "its own when automation pauses. The returned image is what subsequent click coordinates "
+     "are relative to.",
+     "{\"type\":\"object\",\"properties\":{\"save_to_disk\":{\"type\":\"boolean\",\"description\":\"Save "
+     "the image to disk so it can be attached to a message for the user. Returns the saved "
+     "path in the tool result. Only set this when you intend to share the image \\u2014 "
+     "screenshots you're just looking at don't need saving.\"}},\"required\":[]}"},
+    {"zoom", t_zoom,
+     "Take a higher-resolution screenshot of a specific region of the last full-screen "
+     "screenshot. Use this liberally to inspect small text, button labels, or fine UI "
+     "details that are hard to read in the downsampled full-screen image. IMPORTANT: Coordinates "
+     "in subsequent click calls always refer to the full-screen screenshot, never the "
+     "zoomed image. This tool is read-only for inspecting detail.",
+     "{\"type\":\"object\",\"properties\":{\"save_to_disk\":{\"type\":\"boolean\",\"description\":\"Save "
+     "the image to disk so it can be attached to a message for the user. Returns the saved "
+     "path in the tool result. Only set this when you intend to share the image \\u2014 "
+     "screenshots you're just looking at don't need saving.\"},\"region\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":4,\"maxItems\":4,\"description\":\"(x0, "
+     "y0, x1, y1): Rectangle to zoom into, in the coordinate space of the most recent "
+     "full-screen screenshot. x0,y0 = top-left, x1,y1 = bottom-right.\"}},\"required\":[\"region\"]}"},
+    {"left_click", t_left_click,
+     "Left-click at the given coordinates. The frontmost application must be in the session "
+     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
+     "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
+     "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"double_click", t_double_click,
+     "Double-click at the given coordinates. Selects a word in most text editors. The "
+     "frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
+     "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
+     "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"triple_click", t_triple_click,
+     "Triple-click at the given coordinates. Selects a line in most text editors. The "
+     "frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
+     "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
+     "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"right_click", t_right_click,
+     "Right-click at the given coordinates. Opens a context menu in most applications. "
+     "The frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
+     "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
+     "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"middle_click", t_middle_click,
+     "Middle-click (scroll-wheel click) at the given coordinates. The frontmost application "
+     "must be in the session allowlist at the time of this call, or this tool returns "
+     "an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
+     "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
+     "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"type", t_type,
+     "Type text into whatever currently has keyboard focus. The frontmost application "
+     "must be in the session allowlist at the time of this call, or this tool returns "
+     "an error and does nothing. Newlines are supported. For keyboard shortcuts use `key` "
+     "instead.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text "
+     "to type.\"}},\"required\":[\"text\"]}"},
+    {"key", t_key,
+     "Press a key or key combination (e.g. \"return\", \"escape\", \"cmd+a\", \"ctrl+shift+tab\"). "
+     "The frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifiers "
+     "joined with \\\"+\\\", e.g. \\\"cmd+shift+a\\\".\"},\"repeat\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"description\":\"Number "
+     "of times to repeat the key press. Default is 1.\"}},\"required\":[\"text\"]}"},
+    {"scroll", t_scroll,
+     "Scroll at the given coordinates. The frontmost application must be in the session "
+     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"},\"scroll_direction\":{\"type\":\"string\",\"enum\":[\"up\",\"down\",\"left\",\"right\"],\"description\":\"Direction "
+     "to scroll.\"},\"scroll_amount\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"description\":\"Number "
+     "of scroll ticks.\"}},\"required\":[\"coordinate\",\"scroll_direction\",\"scroll_amount\"]}"},
+    {"left_click_drag", t_left_click_drag,
+     "Press, move to target, and release. The frontmost application must be in the session "
+     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y) end point: Horizontal pixel position read directly from the most recent screenshot "
+     "image, measured from the left edge. The server handles all scaling.\"},\"start_coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y) start point. If omitted, drags from the current cursor position. Horizontal pixel "
+     "position read directly from the most recent screenshot image, measured from the "
+     "left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"mouse_move", t_mouse_move,
+     "Move the mouse cursor without clicking. Useful for triggering hover states. The "
+     "frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y): Horizontal pixel position read directly from the most recent screenshot image, "
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+    {"open_application", t_open_application,
+     "Bring an application to the front, launching it if necessary. The target application "
+     "must already be in the session allowlist \xe2\x80\x94 call request_access first. "
+     "(Mavericks port: every app is granted.)",
+     "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Display "
+     "name (e.g. \\\"Slack\\\") or bundle identifier (e.g. \\\"com.tinyspeck.slackmacgap\\\").\"}},\"required\":[\"app\"]}"},
+    {"switch_display", t_switch_display,
+     "Switch which monitor subsequent screenshots capture. Use this when the application "
+     "you need is on a different monitor than the one shown. The screenshot tool tells "
+     "you which monitor it captured and lists other attached monitors by name \xe2\x80\x94 "
+     "pass one of those names here. After switching, call screenshot to see the new monitor. "
+     "Pass \"auto\" to return to automatic monitor selection.",
+     "{\"type\":\"object\",\"properties\":{\"display\":{\"type\":\"string\",\"description\":\"Monitor "
+     "name from the screenshot note (e.g. \\\"display 69731906\\\"), or \\\"auto\\\" to "
+     "re-enable automatic selection.\"}},\"required\":[\"display\"]}"},
+    {"list_granted_applications", t_list_granted_applications,
+     "List the applications currently in the session allowlist, plus the active grant "
+     "flags and coordinate mode. No side effects. (Mavericks port: every running application "
+     "is granted.)",
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+    {"read_clipboard", t_read_clipboard,
+     "Read the current clipboard contents as text.",
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+    {"write_clipboard", t_write_clipboard,
+     "Write text to the clipboard.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}"},
+    {"wait", t_wait,
+     "Wait for a specified duration.",
+     "{\"type\":\"object\",\"properties\":{\"duration\":{\"type\":\"number\",\"description\":\"Duration "
+     "in seconds (0\\u2013100).\"}},\"required\":[\"duration\"]}"},
+    {"cursor_position", t_cursor_position,
+     "Get the current mouse cursor position. Returns image-pixel coordinates relative "
+     "to the most recent screenshot, or logical points if no screenshot has been taken.",
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+    {"hold_key", t_hold_key,
+     "Press and hold a key or key combination for the specified duration, then release. "
+     "The frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Key "
+     "or chord to hold, e.g. \\\"space\\\", \\\"shift+down\\\".\"},\"duration\":{\"type\":\"number\",\"description\":\"Duration "
+     "in seconds (0\\u2013100).\"}},\"required\":[\"text\",\"duration\"]}"},
+    {"left_mouse_down", t_left_mouse_down,
+     "Press the left mouse button at the current cursor position and leave it held. The "
+     "frontmost application must be in the session allowlist at the time of this call, "
+     "or this tool returns an error and does nothing. Use mouse_move first to position "
+     "the cursor. Call left_mouse_up to release. Errors if the button is already held.",
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+    {"left_mouse_up", t_left_mouse_up,
+     "Release the left mouse button at the current cursor position. Pairs with left_mouse_down. "
+     "Safe to call even if the button is not currently held.",
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+    {"computer_batch", t_computer_batch,
+     "Execute a sequence of actions in ONE tool call. Each individual tool call requires "
+     "a model\xe2\x86\x92" "API round trip (seconds); batching a predictable sequence "
+     "eliminates all but one. Use this whenever you can predict the outcome of several "
+     "actions ahead \xe2\x80\x94 e.g. click a field, type into it, press Return. Actions "
+     "execute sequentially and stop on the first error. The frontmost application must "
+     "be in the session allowlist at the time of this call, or this tool returns an error "
+     "and does nothing. The frontmost check runs before EACH action inside the batch \xe2\x80\x94 "
+     "if an action opens a non-allowed app, the next action's gate fires and the batch "
+     "stops there. Mid-batch screenshot actions are allowed for inspection but coordinates "
+     "in subsequent clicks always refer to the PRE-BATCH full-screen screenshot.",
+     "{\"type\":\"object\",\"properties\":{\"actions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"For "
+     "type: the text. For key/hold_key: the chord string. For click/scroll: modifier keys "
+     "to hold.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y) for click/mouse_move/scroll/left_click_drag end point.\"},\"scroll_direction\":{\"type\":\"string\",\"enum\":[\"up\",\"down\",\"left\",\"right\"]},\"scroll_amount\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100},\"start_coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
+     "y) drag start \\u2014 left_click_drag only. Omit to drag from current cursor.\"},\"duration\":{\"type\":\"number\",\"description\":\"For "
+     "wait/hold_key: seconds.\"},\"action\":{\"type\":\"string\",\"enum\":[\"key\",\"type\",\"mouse_move\",\"left_click\",\"left_click_drag\",\"right_click\",\"middle_click\",\"double_click\",\"triple_click\",\"scroll\",\"hold_key\",\"screenshot\",\"cursor_position\",\"left_mouse_down\",\"left_mouse_up\",\"wait\"],\"description\":\"The "
+     "action to perform.\"}},\"required\":[\"action\"]},\"minItems\":1,\"description\":\"List "
+     "of actions. Example: [{\\\"action\\\":\\\"left_click\\\",\\\"coordinate\\\":[100,200]},{\\\"action\\\":\\\"type\\\",\\\"text\\\":\\\"hello\\\"},{\\\"action\\\":\\\"key\\\",\\\"text\\\":\\\"Return\\\"}]\"}},\"required\":[\"actions\"]}"},
+};
+
+#define NTOOLS (sizeof TOOLS / sizeof *TOOLS)
+
+static yyjson_mut_doc *g_tools;     /* the tools/list array */
+static bool g_takes_args[NTOOLS];
+
+void tools_init(void)
+{
+    char *suffix = apps_suffix();
+    yyjson_mut_val *list, *tool, *schema, *apps, *desc;
+    yyjson_doc *parsed;
+    size_t i;
+    yyjson_mut_doc_free(g_tools);
+    g_tools = yyjson_mut_doc_new(NULL);
+    list = yyjson_mut_arr(g_tools);
+    yyjson_mut_doc_set_root(g_tools, list);
+    for (i = 0; i < NTOOLS; i++) {
+        parsed = yyjson_read(TOOLS[i].schema, strlen(TOOLS[i].schema), 0);
+        if (!parsed) abort();
+        g_takes_args[i] = yyjson_obj_size(yyjson_obj_get(yyjson_doc_get_root(parsed), "properties")) != 0;
+        schema = yyjson_val_mut_copy(g_tools, yyjson_doc_get_root(parsed));
+        yyjson_doc_free(parsed);
+        if (strcmp(TOOLS[i].name, "request_access") == 0) {
+            apps = yyjson_mut_obj_get(yyjson_mut_obj_get(schema, "properties"), "apps");
+            desc = yyjson_mut_obj_get(apps, "description");
+            {
+                size_t n = yyjson_mut_get_len(desc), m = strlen(suffix);
+                char *full = malloc(n + m + 1);
+                if (!full) abort();
+                memcpy(full, yyjson_mut_get_str(desc), n);
+                memcpy(full + n, suffix, m + 1);
+                yyjson_mut_obj_put(apps, yyjson_mut_str(g_tools, "description"),
+                                   yyjson_mut_strncpy(g_tools, full, n + m));
+                free(full);
+            }
+        }
+        tool = yyjson_mut_obj(g_tools);
+        yyjson_mut_obj_add_str(g_tools, tool, "name", TOOLS[i].name);
+        yyjson_mut_obj_add_str(g_tools, tool, "description", TOOLS[i].description);
+        yyjson_mut_obj_add_val(g_tools, tool, "inputSchema", schema);
+        yyjson_mut_arr_append(list, tool);
+    }
+    free(suffix);
+}
+
+const tool_def *tools_find(const char *name, size_t len)
+{
+    size_t i;
+    for (i = 0; i < NTOOLS; i++)
+        if (strlen(TOOLS[i].name) == len && memcmp(TOOLS[i].name, name, len) == 0) return &TOOLS[i];
+    return NULL;
+}
+
+bool tools_takes_args(const tool_def *tool)
+{
+    return g_takes_args[tool - TOOLS];
+}
+
+yyjson_mut_val *tools_list(yyjson_mut_doc *doc)
+{
+    return yyjson_mut_val_mut_copy(doc, yyjson_mut_doc_get_root(g_tools));
+}

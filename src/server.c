@@ -17,6 +17,9 @@
 #include "sys.h"
 #include "tools_json.h"
 
+/* src/sys_files.c: os.listdir as jv strings, for this file until Task 5. */
+jv *sys_listdir_jv(const char *path);
+
 #define RAISED(e) ((e)->type[0] != 0)
 #define EM_DASH "\xe2\x80\x94"
 
@@ -2073,7 +2076,7 @@ static int cmp_bytes(const void *a, const void *b)
 
 /* helper: os.listdir name as bytes for mcp_server._installed_apps (an os.listdir name as the byte string
    Python has: UTF-8, except that U+DC80..U+DCFF are the raw bytes 0x80..0xFF
-   that sys_listdir could not decode) */
+   that sys_listdir_jv could not decode) */
 static char *name_bytes(const jv *s)
 {
     const uint16_t *u = jv_str_units(s);
@@ -2123,7 +2126,7 @@ static char **installed_apps(size_t *count)
     dirs[1] = "/Applications/Utilities";
     dirs[2] = user_dir;
     for (d = 0; d < 3; d++) {
-        names = sys_listdir(dirs[d]);
+        names = sys_listdir_jv(dirs[d]);
         if (!names) continue;   /* except OSError: continue */
         ne = jv_arr_len(names);
         entries = malloc((ne ? ne : 1) * sizeof *entries);

@@ -3,10 +3,10 @@
 "env": {"CU_MAVERICKS_UNHIDE_IDLE": " 5 "},
 "listdir": {},
 "canned": {
- "frontmost_bundle": ["com.example.Host", "com.example.Host", "com.example.Host", "com.example.Host", "", null, 5, {"raise": ["RuntimeError", "no front"]}],
- "host_display_name": ["", 5, {"raise": ["RuntimeError", "no name"]}],
- "list_window_locations": [[], [{"layer": 0}], [{"layer": 25}, {"layer": false}], {"raise": ["RuntimeError", "wl"]}, "ab", [{"nolayer": 1}], [{"layer": 0.0}], [{"layer": -0.0}], [{"layer": 1}, 5], [[0]], {"layer": 0}, "", [{"layer": "0"}], [{"layer": 10000000000000000000000}]],
- "hide_host": [{"hidden": true}, {"hidden": true}, {"hidden": true}, {"hidden": false}, null, "x", {"raise": ["RuntimeError", "hide failed"]}],
+ "frontmost_bundle": ["com.example.Host", "com.example.Host", "com.example.Host", "com.example.Host", "", "", "com.example.Other", {"raise": ["RuntimeError", "no front"]}],
+ "host_display_name": ["", "5", {"raise": ["RuntimeError", "no name"]}],
+ "list_window_locations": [[], [{"layer": 0, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}], [{"layer": 25, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}, {"layer": 0, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}], {"raise": ["RuntimeError", "wl"]}, {"raise": ["RuntimeError", "wl"]}, {"raise": ["RuntimeError", "wl"]}, [{"layer": 0, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}], [{"layer": 0, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}], {"raise": ["RuntimeError", "wl"]}, {"raise": ["RuntimeError", "wl"]}, {"raise": ["RuntimeError", "wl"]}, [], [{"layer": 25, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}], [{"layer": 2147483647, "windowTitle": "zsh", "bounds": {"y": 22, "x": 0, "height": 600, "width": 800}, "windowNumber": 42, "ownerName": "Host", "displayId": 69731906, "bundleId": "com.example.Host"}]],
+ "hide_host": [{"hidden": true}, {"hidden": true}, {"hidden": true}, {"hidden": false}, {"raise": ["RuntimeError", "no hide"]}, {"raise": ["RuntimeError", "no hide"]}, {"raise": ["RuntimeError", "hide failed"]}],
  "cursor_position": [{"y": 4, "x": 3}, {"y": -1, "x": 5.5}],
  "host_window_at_point": [true, {"raise": ["RuntimeError", "z-order"]}]
 },

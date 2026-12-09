@@ -54,6 +54,9 @@ add_executable(computer-use-macosx
   src/mac/cu_actions.m)
 set_target_properties(computer-use-macosx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(computer-use-macosx PRIVATE -fno-objc-arc -Wall -Werror)
+# spec: 2026-12-09-idiomatic-engine Task 3: src/backend.h is the typed backend of src/core; until
+#       Task 5 moves the engine onto the core, the engine built here keeps src/backend_legacy.h.
+target_compile_definitions(computer-use-macosx PRIVATE CU_LEGACY_BACKEND)
 # spec: the compat guard's strict Objective-C analyzer reads an isKindOfClass: downcast only
 #       from optimized code (src/mac/cu_actions.m's header says how the backend is written for it).
 target_compile_options(computer-use-macosx PRIVATE -Os)

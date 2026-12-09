@@ -1,0 +1,408 @@
+/* The MCP server's framing, dispatch and replies. */
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../backend.h"
+#include "../sys.h"
+#include "args.h"
+#include "core.h"
+#include "text.h"
+#include "tools.h"
+
+#define DEFAULT_PROTOCOL "2024-11-05"
+
+core_session g_session;
+
+bool core_env_read(core_env *env, cu_error *err)
+{
+    const char *idle = getenv("CU_MAVERICKS_UNHIDE_IDLE");
+    if (!idle) idle = "30";
+    if (!text_to_number(idle, strlen(idle), &env->idle_unhide)) {
+        cu_error_set(err, "CU_MAVERICKS_UNHIDE_IDLE must be a number of seconds, not \"%s\"", idle);
+        return false;
+    }
+    return true;
+}
+
+void core_init(const core_env *env)
+{
+    memset(&g_session, 0, sizeof g_session);
+    g_session.idle_unhide = env->idle_unhide;
+    g_session.last_activity = sys_now();
+    tools_init();
+}
+
+/* ---- Input ----------------------------------------------------------------
+   Clients send UTF-8, but some send a character outside the Basic
+   Multilingual Plane as two encoded surrogates (CESU-8), or a surrogate on
+   its own, raw or escaped. A pair becomes the character it stands for, and a
+   lone surrogate becomes U+FFFD; any other invalid UTF-8 leaves the line
+   unreadable. */
+
+static int hex4(const char *s, size_t left)
+{
+    int v = 0, i;
+    if (left < 4) return -1;
+    for (i = 0; i < 4; i++) {
+        char c = s[i];
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= c - '0';
+        else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+        else return -1;
+    }
+    return v;
+}
+
+/* The surrogate encoded at s (ED A0..BF 80..BF), or 0. */
+static unsigned raw_surrogate(const unsigned char *s, size_t left)
+{
+    if (left < 3 || s[0] != 0xED || s[1] < 0xA0 || s[1] > 0xBF || (s[2] & 0xC0) != 0x80) return 0;
+    return 0xD000u | ((unsigned)(s[1] & 0x3F) << 6) | (s[2] & 0x3F);
+}
+
+static char *sanitize(const char *line, size_t len, size_t *out_len)
+{
+    const unsigned char *s = (const unsigned char *)line;
+    char *out = malloc(len + 1);
+    size_t i = 0, k = 0;
+    unsigned hi, lo, c;
+    int v, w;
+    if (!out) abort();
+    while (i < len) {
+        if (s[i] == '\\' && i + 1 < len && s[i + 1] == 'u' && (v = hex4(line + i + 2, len - i - 2)) >= 0) {
+            if (v >= 0xD800 && v <= 0xDBFF && i + 11 < len && s[i + 6] == '\\' && s[i + 7] == 'u' &&
+                (w = hex4(line + i + 8, len - i - 8)) >= 0xDC00 && w <= 0xDFFF) {
+                memcpy(out + k, line + i, 12);
+                k += 12;
+                i += 12;
+            } else if (v >= 0xD800 && v <= 0xDFFF) {
+                memcpy(out + k, "\\uFFFD", 6);
+                k += 6;
+                i += 6;
+            } else {
+                memcpy(out + k, line + i, 6);
+                k += 6;
+                i += 6;
+            }
+        } else if (s[i] == '\\' && i + 1 < len) {
+            out[k++] = line[i++];
+            out[k++] = line[i++];
+        } else if ((hi = raw_surrogate(s + i, len - i)) != 0) {
+            lo = raw_surrogate(s + i + 3, len - i - 3);
+            if (hi <= 0xDBFF && lo >= 0xDC00) {
+                c = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
+                out[k++] = (char)(0xF0 | (c >> 18));
+                out[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+                out[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+                out[k++] = (char)(0x80 | (c & 0x3F));
+                i += 6;
+            } else {
+                memcpy(out + k, "\xef\xbf\xbd", 3);
+                k += 3;
+                i += 3;
+            }
+        } else {
+            out[k++] = line[i++];
+        }
+    }
+    out[k] = 0;
+    *out_len = k;
+    return out;
+}
+
+static bool is_ascii_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static bool is_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+static bool word_is(const char *s, size_t n, const char *w) { return strlen(w) == n && memcmp(s, w, n) == 0; }
+
+/* Outside strings, a request may spell only true, false, null, NaN,
+   Infinity and -Infinity, in exactly that case. yyjson would also read
+   inf, nan and infinity in any case and with a sign; such a line is
+   unreadable. */
+static bool words_ok(const char *s, size_t n)
+{
+    size_t i = 0, start;
+    bool in_string = false;
+    while (i < n) {
+        if (in_string) {
+            if (s[i] == '\\') i++;
+            else if (s[i] == '"') in_string = false;
+            i++;
+        } else if (s[i] == '"') {
+            in_string = true;
+            i++;
+        } else if (is_letter(s[i])) {
+            start = i;
+            while (i < n && is_letter(s[i])) i++;
+            if (start > 0 && ((s[start - 1] >= '0' && s[start - 1] <= '9') || s[start - 1] == '.'))
+                continue;   /* the exponent of a number */
+            if (start > 0 && s[start - 1] == '-') {
+                if (!word_is(s + start, i - start, "Infinity")) return false;
+            } else if (!word_is(s + start, i - start, "true") && !word_is(s + start, i - start, "false") &&
+                       !word_is(s + start, i - start, "null") && !word_is(s + start, i - start, "NaN") &&
+                       !word_is(s + start, i - start, "Infinity")) {
+                return false;
+            }
+        } else {
+            i++;
+        }
+    }
+    return true;
+}
+
+/* ---- Replies -------------------------------------------------------------- */
+
+/* Numbers in a value echoed back (an id, a protocol version) are written
+   as clients have always seen them: a fraction with as many digits as it
+   takes to read back, in exponent form from 1e+16 up and below 1e-04
+   ("1e+20", "1.5"), and a number beyond a double as Infinity or
+   -Infinity. */
+static void echo_number(yyjson_mut_doc *doc, yyjson_mut_val *v)
+{
+    text t = { NULL, 0, 0 };
+    yyjson_mut_val *raw;
+    double d;
+    if (yyjson_mut_is_real(v)) d = yyjson_mut_get_real(v);
+    else if (yyjson_mut_is_raw(v) && strpbrk(yyjson_mut_get_raw(v), ".eEnNiI")) d = strtod(yyjson_mut_get_raw(v), NULL);
+    else return;
+    text_float(&t, d, 0, 16, "Infinity", "NaN");
+    raw = yyjson_mut_rawncpy(doc, t.s, t.n);
+    free(t.s);
+    if (!raw) abort();
+    yyjson_mut_set_raw(v, yyjson_mut_get_raw(raw), yyjson_mut_get_len(raw));
+}
+
+static yyjson_mut_val *echo(yyjson_mut_doc *doc, yyjson_val *v)
+{
+    yyjson_mut_val *copy = yyjson_val_mut_copy(doc, v), **stack = NULL;
+    size_t depth = 0, cap = 0;
+    if (!copy) abort();
+    echo_number(doc, copy);
+    if (yyjson_mut_is_ctn(copy)) {
+        stack = malloc(sizeof *stack * (cap = 16));
+        if (!stack) abort();
+        stack[depth++] = copy;
+    }
+    while (depth) {
+        yyjson_mut_val *ctn = stack[--depth], *item, *key;
+        yyjson_mut_arr_iter ai;
+        yyjson_mut_obj_iter oi;
+        bool is_arr = yyjson_mut_is_arr(ctn);
+        if (is_arr) yyjson_mut_arr_iter_init(ctn, &ai);
+        else yyjson_mut_obj_iter_init(ctn, &oi);
+        while (is_arr ? (item = yyjson_mut_arr_iter_next(&ai)) != NULL
+                      : (key = yyjson_mut_obj_iter_next(&oi)) != NULL && (item = yyjson_mut_obj_iter_get_val(key)) != NULL) {
+            if (yyjson_mut_is_ctn(item)) {
+                if (depth == cap) {
+                    stack = realloc(stack, sizeof *stack * (cap *= 2));
+                    if (!stack) abort();
+                }
+                stack[depth++] = item;
+            } else {
+                echo_number(doc, item);
+            }
+        }
+    }
+    free(stack);
+    return copy;
+}
+
+/* The reply in doc, as one line. If it cannot be written (text from the
+   backend that is not UTF-8), the request gets an internal error instead,
+   and if even that fails, nothing. */
+static void send(yyjson_mut_doc *doc, yyjson_val *id)
+{
+    size_t n = 0;
+    char *text = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
+    yyjson_mut_doc *fallback;
+    yyjson_mut_val *msg, *error;
+    if (!text && (fallback = yyjson_mut_doc_new(NULL)) != NULL) {
+        msg = yyjson_mut_obj(fallback);
+        yyjson_mut_doc_set_root(fallback, msg);
+        yyjson_mut_obj_add_str(fallback, msg, "jsonrpc", "2.0");
+        yyjson_mut_obj_add_val(fallback, msg, "id", id ? echo(fallback, id) : yyjson_mut_null(fallback));
+        error = yyjson_mut_obj_add_obj(fallback, msg, "error");
+        yyjson_mut_obj_add_int(fallback, error, "code", -32603);
+        yyjson_mut_obj_add_str(fallback, error, "message", "internal error: the reply was not valid UTF-8");
+        text = yyjson_mut_write(fallback, YYJSON_WRITE_ALLOW_INF_AND_NAN, &n);
+        yyjson_mut_doc_free(fallback);
+    }
+    if (!text) {
+        sys_log("a reply could not be written");
+        return;
+    }
+    sys_write_stdout(text, n);
+    free(text);
+}
+
+/* A reply to the request with this id, holding result or error. */
+static yyjson_mut_val *reply(yyjson_mut_doc *doc, yyjson_val *id)
+{
+    yyjson_mut_val *msg = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, msg);
+    yyjson_mut_obj_add_str(doc, msg, "jsonrpc", "2.0");
+    yyjson_mut_obj_add_val(doc, msg, "id", id ? echo(doc, id) : yyjson_mut_null(doc));
+    return msg;
+}
+
+static bool is(yyjson_val *v, const char *s)
+{
+    return yyjson_is_str(v) && yyjson_get_len(v) == strlen(s) && memcmp(yyjson_get_str(v), s, strlen(s)) == 0;
+}
+
+/* A value for a message: a string as it is, anything else as JSON. */
+static char *shown(yyjson_val *v)
+{
+    char *s;
+    size_t n;
+    if (yyjson_is_str(v)) {
+        n = yyjson_get_len(v);
+        s = malloc(n + 1);
+        if (!s) abort();
+        memcpy(s, yyjson_get_str(v), n + 1);
+        return s;
+    }
+    s = v ? yyjson_val_write(v, YYJSON_WRITE_ALLOW_INF_AND_NAN, NULL) : NULL;
+    if (!s) {
+        s = malloc(5);
+        if (!s) abort();
+        strcpy(s, "null");
+    }
+    return s;
+}
+
+static void initialize(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *params)
+{
+    yyjson_val *pv = arg_get(params, "protocolVersion");
+    yyjson_mut_val *result = yyjson_mut_obj_add_obj(doc, msg, "result");
+    yyjson_mut_val *info;
+    yyjson_mut_obj_add_val(doc, result, "protocolVersion",
+                           pv && value_truthy(pv) ? echo(doc, pv)
+                                                  : yyjson_mut_str(doc, DEFAULT_PROTOCOL));
+    yyjson_mut_obj_add_obj(doc, yyjson_mut_obj_add_obj(doc, result, "capabilities"), "tools");
+    info = yyjson_mut_obj_add_obj(doc, result, "serverInfo");
+    yyjson_mut_obj_add_str(doc, info, "name", "computer-use-macosx");
+    yyjson_mut_obj_add_str(doc, info, "version", "0.5.0");
+}
+
+static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *params)
+{
+    yyjson_val *name = arg_get(params, "name"), *args = arg_get(params, "arguments");
+    const tool_def *tool = NULL;
+    tool_out out;
+    cu_error err;
+    yyjson_mut_val *result = yyjson_mut_obj_add_obj(doc, msg, "result");
+    out.doc = doc;
+    out.content = yyjson_mut_obj_add_arr(doc, result, "content");
+    out.is_error = false;
+    if (args && !value_truthy(args)) args = NULL;
+    if (yyjson_is_str(name)) tool = tools_find(yyjson_get_str(name), yyjson_get_len(name));
+    g_session.last_activity = sys_now();
+    err.text[0] = 0;
+    if (!tool) {
+        char *s = name && value_truthy(name) ? shown(name) : NULL;
+        out_error(&out, "unknown tool: %s", s ? s : "");
+        free(s);
+    } else if (args && !yyjson_is_obj(args) && tools_takes_args(tool)) {
+        out_error(&out, "%s: arguments must be an object", tool->name);
+    } else if (!tool->run(yyjson_is_obj(args) ? args : NULL, &out, &err)) {
+        /* What the tool did before it failed is not shown. */
+        yyjson_mut_arr_clear(out.content);
+        out_error(&out, "%s: %s", tool->name, err.text);
+    }
+    g_session.last_activity = sys_now();
+    yyjson_mut_obj_add_bool(doc, result, "isError", out.is_error);
+}
+
+void core_handle_line(const char *line, size_t len)
+{
+    yyjson_doc *in;
+    yyjson_val *root, *id, *method, *params;
+    yyjson_mut_doc *doc;
+    yyjson_mut_val *msg, *error;
+    char *clean, *text;
+    size_t n;
+    while (len && is_ascii_space(line[0])) line++, len--;
+    while (len && is_ascii_space(line[len - 1])) len--;
+    if (!len) return;
+    clean = sanitize(line, len, &n);
+    in = words_ok(clean, n) ? yyjson_read(clean, n, YYJSON_READ_BIGNUM_AS_RAW | YYJSON_READ_ALLOW_INF_AND_NAN) : NULL;
+    free(clean);
+    if (!in) return;
+    root = yyjson_doc_get_root(in);
+    if (!yyjson_is_obj(root)) {
+        yyjson_doc_free(in);
+        return;
+    }
+    id = arg_get(root, "id");
+    method = arg_get(root, "method");
+    params = arg_get(root, "params");
+    if (!yyjson_is_obj(params)) params = NULL;
+    doc = yyjson_mut_doc_new(NULL);
+    if (!doc) abort();
+    if (is(method, "initialize")) {
+        initialize(doc, reply(doc, id), params);
+        send(doc, id);
+    } else if (is(method, "notifications/initialized")) {
+        sys_log("initialized");
+    } else if (is(method, "tools/list")) {
+        msg = reply(doc, id);
+        yyjson_mut_obj_add_val(doc, yyjson_mut_obj_add_obj(doc, msg, "result"), "tools", tools_list(doc));
+        send(doc, id);
+    } else if (is(method, "tools/call")) {
+        call_tool(doc, reply(doc, id), params);
+        send(doc, id);
+    } else if (is(method, "ping")) {
+        yyjson_mut_obj_add_obj(doc, reply(doc, id), "result");
+        send(doc, id);
+    } else if (id && !yyjson_is_null(id)) {
+        msg = reply(doc, id);
+        error = yyjson_mut_obj_add_obj(doc, msg, "error");
+        yyjson_mut_obj_add_int(doc, error, "code", -32601);
+        text = shown(method);
+        {
+            size_t m = strlen(text);
+            char *full = malloc(m + sizeof "method not found: ");
+            if (!full) abort();
+            strcpy(full, "method not found: ");
+            strcat(full, text);
+            yyjson_mut_obj_add_strcpy(doc, error, "message", full);
+            free(full);
+        }
+        free(text);
+        send(doc, id);
+    }
+    yyjson_mut_doc_free(doc);
+    yyjson_doc_free(in);
+}
+
+/* ---- Idle and exit -------------------------------------------------------- */
+
+double core_idle_deadline(void)
+{
+    return g_session.we_hid ? g_session.last_activity + g_session.idle_unhide : 0;
+}
+
+void core_idle_fire(void)
+{
+    cu_error err;
+    if (!g_session.we_hid) return;
+    if (!cu_unhide_host(&err)) sys_log("idle unhide failed: %s", err.text);
+    g_session.we_hid = false;
+}
+
+void core_shutdown(void)
+{
+    cu_error err;
+    if (!g_session.we_hid) return;
+    if (!cu_unhide_host(&err)) sys_log("unhide at exit failed: %s", err.text);
+    g_session.we_hid = false;
+}

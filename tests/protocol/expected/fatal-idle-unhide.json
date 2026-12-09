@@ -12,5 +12,6 @@
 ["unhide_host", {"bundle_id": null}],
 ["unhide_host", {"bundle_id": null}]
 ],
-"exit": 1
+"exit": 1,
+"before_task4": {"calls": 4, "stdout": 2}
 }

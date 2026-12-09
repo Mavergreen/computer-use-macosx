@@ -1,52 +1,127 @@
 #ifndef CU_BACKEND_H
 #define CU_BACKEND_H
 
-#include "json.h"
-#include "py.h"
+#ifdef CU_LEGACY_BACKEND
+/* src/server.c, src/main.c and src/mac/cu_actions.m, until Task 5. */
+#include "backend_legacy.h"
+#else
 
-/* The C backend: one function per cu_actions function, same name with a cu_
-   prefix. Dict results are jv objects with Python's keys. A function that
-   returns jv * returns a new reference, or NULL with the exception set; a
-   void function signals an exception only through the cu_exc. The real Mac
-   backend arrives in Task 5; tests/protocol/fake_backend.c replays recorded
-   results. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-void cu_backend_init(void);                 /* cu_actions import side effects (Task 5); no-op in the fake */
-const char *cu_host_bundle(void);           /* HOST_BUNDLE, a byte string; NULL if None */
+#include "core/error.h"
 
-jv *cu_list_displays(cu_exc *);
-jv *cu_screenshot(const jv *display_id /* JV_NULL = main */, double jpeg_quality, int max_dim, cu_exc *);
-/* display_id is _last_shot["displayId"] as it came from cu_screenshot; the
-   region is screen points, which are floats when a display origin is. */
-jv *cu_zoom_region(const jv *display_id, double x, double y, double w, double h, cu_exc *);
-jv *cu_write_jpeg_to_disk(const char *b64, cu_exc *);   /* JV_STR path */
-jv *cu_cursor_position(cu_exc *);
-void cu_mouse_move(double x, double y, cu_exc *);
-void cu_left_click(double x, double y, unsigned long long flags, cu_exc *);
-void cu_right_click(double x, double y, unsigned long long flags, cu_exc *);
-void cu_middle_click(double x, double y, unsigned long long flags, cu_exc *);
-void cu_double_click(double x, double y, unsigned long long flags, cu_exc *);
-void cu_triple_click(double x, double y, unsigned long long flags, cu_exc *);
-void cu_left_mouse_down(cu_exc *);
-void cu_left_mouse_up(cu_exc *);
-void cu_left_click_drag(double ex, double ey, const double *start_xy /* NULL = cursor */, cu_exc *);
-void cu_scroll_directional(double x, double y, const jv *direction, long long amount, cu_exc *);
-/* repeat is int(args.get("repeat", 1)). Python passes a long when that
-   overflows int64; the server then passes LLONG_MAX or LLONG_MIN. */
-void cu_key(const jv *combo, long long repeat, cu_exc *);
-void cu_hold_key(const jv *combo, double duration, cu_exc *);
-void cu_type_text(const jv *text, cu_exc *);
-unsigned long long cu_parse_modifiers(const jv *text, cu_exc *);
-jv *cu_open_application(const jv *app, cu_exc *);
-jv *cu_hide_host(cu_exc *);
-jv *cu_unhide_host(cu_exc *);
-jv *cu_host_display_name(cu_exc *);
-jv *cu_frontmost_bundle(cu_exc *);
-int cu_host_window_at_point(double x, double y, cu_exc *);
-jv *cu_list_window_locations(const char *const *bundle_ids, int n, cu_exc *);
-jv *cu_list_running_applications(cu_exc *);
-jv *cu_read_clipboard(cu_exc *);
-void cu_write_clipboard(const jv *text, cu_exc *);
-void cu_wait(long long ms, cu_exc *);
+/* What the core asks of the desktop. Every call returns true on success, or
+   false with err set to why. Text is UTF-8. Text from the client comes with
+   its length, because it may hold NUL characters. A string or array a call
+   hands back is the caller's, allocated with malloc: free each string field
+   and then the array. tests/protocol/fake_backend.c answers from recordings; the
+   Mac backend talks to Quartz and AppKit. */
 
+typedef struct {
+    uint32_t id;
+    bool is_main;
+    int64_t origin_x, origin_y;     /* points, in global display space */
+    int64_t width, height;          /* points */
+    int64_t pixels_wide, pixels_high;
+} cu_display;
+
+/* A capture of a whole display, already scaled to fit max_dim. */
+typedef struct {
+    char *base64;                   /* JPEG */
+    int64_t width, height;          /* of the image */
+    uint32_t display_id;
+    int64_t origin_x, origin_y;     /* of the display, in points */
+    int64_t display_width, display_height;  /* of the display, in pixels */
+} cu_shot;
+
+/* A capture of part of a display. */
+typedef struct {
+    char *base64;                   /* JPEG */
+    int64_t width, height;
+} cu_image;
+
+typedef struct { double x, y; } cu_point;
+
+typedef struct {
+    char *bundle_id;                /* never NULL: apps without one are left out */
+    char *localized_name;
+    int64_t pid;
+    bool is_active;
+} cu_app;
+
+typedef struct {
+    char *bundle_id;
+    char *owner_name;
+    char *title;
+    uint32_t display_id;
+    int64_t x, y, width, height;    /* bounds, in points */
+    int64_t number;
+    int64_t layer;                  /* 0 is the normal application layer */
+} cu_window;
+
+/* What open_application found: whether it launched, and whether the app
+   came to the front within the wait. note says why not, or is NULL. */
+typedef struct {
+    bool launched;
+    bool activated;
+    char *note;
+} cu_launch;
+
+typedef enum { CU_BUTTON_LEFT, CU_BUTTON_RIGHT, CU_BUTTON_MIDDLE } cu_button;
+typedef enum { CU_SCROLL_UP, CU_SCROLL_DOWN, CU_SCROLL_LEFT, CU_SCROLL_RIGHT } cu_scroll_dir;
+
+/* Run once, before anything else. */
+void cu_backend_init(void);
+/* The bundle id of the terminal hosting this session, or NULL. */
+const char *cu_host_bundle(void);
+
+bool cu_list_displays(cu_display **out, size_t *count, cu_error *err);
+/* display_id NULL: the main display. */
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err);
+/* The region is in global points. */
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height,
+                    cu_image *out, cu_error *err);
+bool cu_write_jpeg_to_disk(const char *base64, char **path, cu_error *err);
+
+bool cu_cursor_position(cu_point *out, cu_error *err);
+bool cu_mouse_move(double x, double y, cu_error *err);
+/* clicks: 1, 2 or 3; mods: a cu_parse_modifiers mask. */
+bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, cu_error *err);
+bool cu_left_mouse_down(cu_error *err);
+bool cu_left_mouse_up(cu_error *err);
+/* start NULL: from where the cursor is. */
+bool cu_left_click_drag(double end_x, double end_y, const cu_point *start, cu_error *err);
+bool cu_scroll(double x, double y, cu_scroll_dir dir, int64_t amount, cu_error *err);
+
+/* A combo is keys joined by "+", the last one pressed and the rest held
+   ("cmd+shift+a"). repeat below 1 presses once. */
+bool cu_key(const char *combo, size_t len, int repeat, cu_error *err);
+bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err);
+bool cu_type_text(const char *text, size_t len, cu_error *err);
+/* Modifier names joined by "+" ("ctrl+shift"); "" is no modifiers. */
+bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *err);
+
+/* app: a display name or a bundle id. */
+bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err);
+/* hidden: whether the host is now hidden. */
+bool cu_hide_host(bool *hidden, cu_error *err);
+bool cu_unhide_host(cu_error *err);
+/* The host's name for people, or "" when it has none. */
+bool cu_host_display_name(char **name, cu_error *err);
+/* The bundle id of the app with keyboard focus, or "" when unknown. */
+bool cu_frontmost_bundle(char **bundle_id, cu_error *err);
+/* hit: whether the topmost window at the point is the host's. */
+bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err);
+/* The on-screen windows of those apps, front to back. */
+bool cu_list_window_locations(const char *const *bundle_ids, size_t n,
+                              cu_window **out, size_t *count, cu_error *err);
+bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err);
+
+bool cu_read_clipboard(char **text, size_t *len, cu_error *err);
+bool cu_write_clipboard(const char *text, size_t len, cu_error *err);
+bool cu_wait(int64_t ms, cu_error *err);
+
+#endif
 #endif

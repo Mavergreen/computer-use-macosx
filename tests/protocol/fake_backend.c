@@ -1,18 +1,14 @@
-/* The C twin of tests/protocol/fake_cu.py, and the fake sys.h. Every backend
-   call appends [name, {param: value}] to the call log, with fake_cu's
-   parameter names and defaults, then pops that function's canned queue. A
-   canned {"raise": [Type, msg]} raises; otherwise the entry is the result.
-   An empty queue gives the entry in defaults.json, except that
-   read_clipboard returns the last write_clipboard text, and wait and
-   hold_key advance the virtual clock.
+/* backend.h over canned results, and the files half of sys.h. Every call
+   appends [name, {param: value}] to the call log, with fake_cu.py's names
+   and parameters, then takes the next canned result for that call, or the
+   default from defaults.json when there are none left. A canned
+   {"raise": [Type, message]} makes the call fail with the message. Canned
+   results are JSON; each converts to the call's typed result, and one that
+   cannot is a load error. read_clipboard with nothing canned returns the
+   last text written, and wait and hold_key advance the virtual clock.
 
-   The fake's sys.h is split: sys_listdir and sys_home are here, and the
-   virtual clock's sys_now, sys_sleep and sys_log are in fake_clock.c, so
-   runner-live can link src/sys_posix.c's real clock instead (and never
-   links src/sys_files.c). */
+   The clock half of sys.h is fake_clock.c. */
 
-#include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,332 +16,816 @@
 #include "../../src/sys.h"
 #include "fake_backend.h"
 
-static jv *g_calls;
-static const jv *g_defaults;
-static jv *g_canned;          /* name -> array */
-static jv *g_canned_used;     /* name -> int index */
-static const jv *g_listdir;
-static char *g_host;
-static jv *g_clipboard;
-static double g_clock = 1000.0;
-static FILE *g_stream;
-static char no_result_tag;
+/* ---- Text ----------------------------------------------------------------- */
 
-static jv *dup_str(const char *utf8)
+static char *dup_n(const char *s, size_t n)
 {
-    jv *v = jv_str_utf8(utf8);
-    if (!v) abort();
+    char *d = malloc(n + 1);
+    if (!d) abort();
+    memcpy(d, s, n);
+    d[n] = 0;
+    return d;
+}
+
+static char *dup(const char *s) { return dup_n(s, strlen(s)); }
+
+char *fake_raw_bytes(const char *s, size_t len, size_t *out_len)
+{
+    const unsigned char *u = (const unsigned char *)s;
+    char *out = malloc(len + 1);
+    size_t i = 0, k = 0;
+    if (!out) abort();
+    while (i < len) {
+        if (i + 2 < len && u[i] == 0xED && (u[i + 1] == 0xB2 || u[i + 1] == 0xB3) && (u[i + 2] & 0xC0) == 0x80) {
+            unsigned cp = 0xD000u | ((unsigned)(u[i + 1] & 0x3F) << 6) | (u[i + 2] & 0x3F);
+            out[k++] = (char)(cp - 0xDC00);
+            i += 3;
+        } else {
+            out[k++] = s[i++];
+        }
+    }
+    out[k] = 0;
+    if (out_len) *out_len = k;
+    return out;
+}
+
+/* ---- Converting canned JSON ----------------------------------------------- */
+
+/* Every key of o is one of the names, NULL-terminated. */
+static bool only_keys(yyjson_val *o, const char *const *names, const char *what, cu_error *err)
+{
+    yyjson_obj_iter it;
+    yyjson_val *key;
+    size_t i;
+    if (!yyjson_is_obj(o)) {
+        cu_error_set(err, "%s must be an object", what);
+        return false;
+    }
+    yyjson_obj_iter_init(o, &it);
+    while ((key = yyjson_obj_iter_next(&it)) != NULL) {
+        for (i = 0; names[i] && strcmp(names[i], yyjson_get_str(key)) != 0; i++)
+            ;
+        if (!names[i]) {
+            cu_error_set(err, "%s has a key the backend does not return: %s", what, yyjson_get_str(key));
+            return false;
+        }
+    }
+    return true;
+}
+
+static yyjson_val *field(yyjson_val *o, const char *key, const char *what, cu_error *err)
+{
+    yyjson_val *v = yyjson_obj_get(o, key);
+    if (!v) cu_error_set(err, "%s lacks %s", what, key);
     return v;
 }
 
-void fake_configure(const jv *scenario, const jv *defaults)
+static bool get_int(yyjson_val *o, const char *key, int64_t *out, const char *what, cu_error *err)
 {
-    const jv *host = jv_obj_get(scenario, "host_bundle");
-    const jv *canned = jv_obj_get(scenario, "canned");
+    yyjson_val *v = field(o, key, what, err);
+    if (!v) return false;
+    if (yyjson_is_sint(v)) *out = yyjson_get_sint(v);
+    else if (yyjson_is_uint(v) && yyjson_get_uint(v) <= (uint64_t)INT64_MAX) *out = (int64_t)yyjson_get_uint(v);
+    else {
+        cu_error_set(err, "%s's %s must be a 64-bit integer", what, key);
+        return false;
+    }
+    return true;
+}
+
+static bool get_u32(yyjson_val *o, const char *key, uint32_t *out, const char *what, cu_error *err)
+{
+    yyjson_val *v = field(o, key, what, err);
+    if (!v) return false;
+    if (!yyjson_is_uint(v) || yyjson_get_uint(v) > 0xFFFFFFFFu) {
+        cu_error_set(err, "%s's %s must be a display id (an unsigned 32-bit integer)", what, key);
+        return false;
+    }
+    *out = (uint32_t)yyjson_get_uint(v);
+    return true;
+}
+
+static bool get_num(yyjson_val *o, const char *key, double *out, const char *what, cu_error *err)
+{
+    yyjson_val *v = field(o, key, what, err);
+    if (!v) return false;
+    if (!yyjson_is_num(v)) {
+        cu_error_set(err, "%s's %s must be a number", what, key);
+        return false;
+    }
+    *out = yyjson_get_num(v);
+    return true;
+}
+
+static bool get_bool(yyjson_val *o, const char *key, bool *out, const char *what, cu_error *err)
+{
+    yyjson_val *v = field(o, key, what, err);
+    if (!v) return false;
+    if (!yyjson_is_bool(v)) {
+        cu_error_set(err, "%s's %s must be true or false", what, key);
+        return false;
+    }
+    *out = yyjson_get_bool(v);
+    return true;
+}
+
+static bool is_string(yyjson_val *v, const char *what, cu_error *err)
+{
+    if (yyjson_is_str(v)) return true;
+    cu_error_set(err, "%s must be a string", what);
+    return false;
+}
+
+static bool get_str(yyjson_val *o, const char *key, char **out, const char *what, cu_error *err)
+{
+    yyjson_val *v = field(o, key, what, err);
+    char name[160];
+    if (!v) return false;
+    snprintf(name, sizeof name, "%s's %s", what, key);
+    if (!is_string(v, name, err)) return false;
+    *out = dup_n(yyjson_get_str(v), yyjson_get_len(v));
+    return true;
+}
+
+/* An informational string the core does not read, when present. */
+static bool opt_str(yyjson_val *o, const char *key, const char *what, cu_error *err)
+{
+    yyjson_val *v = yyjson_obj_get(o, key);
+    char name[160];
+    snprintf(name, sizeof name, "%s's %s", what, key);
+    return !v || is_string(v, name, err);
+}
+
+static bool conv_void(yyjson_val *v, cu_error *err)
+{
+    if (yyjson_is_null(v) || yyjson_is_true(v)) return true;
+    cu_error_set(err, "the result must be null or true");
+    return false;
+}
+
+static bool conv_unhide(yyjson_val *v, cu_error *err)
+{
+    static const char *const keys[] = { "unhidden", "bundleId", "reason", NULL };
+    bool unhidden;
+    if (!yyjson_is_obj(v)) return conv_void(v, err);
+    return only_keys(v, keys, "the result", err) && get_bool(v, "unhidden", &unhidden, "the result", err) &&
+           opt_str(v, "bundleId", "the result", err) && opt_str(v, "reason", "the result", err);
+}
+
+static bool conv_hide(yyjson_val *v, bool *hidden, cu_error *err)
+{
+    static const char *const keys[] = { "hidden", "bundleId", "reason", NULL };
+    return only_keys(v, keys, "the result", err) && get_bool(v, "hidden", hidden, "the result", err) &&
+           opt_str(v, "bundleId", "the result", err) && opt_str(v, "reason", "the result", err);
+}
+
+static bool conv_string(yyjson_val *v, char **out, cu_error *err)
+{
+    if (!is_string(v, "the result", err)) return false;
+    *out = dup_n(yyjson_get_str(v), yyjson_get_len(v));
+    return true;
+}
+
+static bool conv_bool(yyjson_val *v, bool *out, cu_error *err)
+{
+    if (!yyjson_is_bool(v)) {
+        cu_error_set(err, "the result must be true or false");
+        return false;
+    }
+    *out = yyjson_get_bool(v);
+    return true;
+}
+
+static bool conv_point(yyjson_val *v, cu_point *out, cu_error *err)
+{
+    static const char *const keys[] = { "x", "y", NULL };
+    return only_keys(v, keys, "the result", err) && get_num(v, "x", &out->x, "the result", err) &&
+           get_num(v, "y", &out->y, "the result", err);
+}
+
+static bool conv_mods(yyjson_val *v, uint64_t *out, cu_error *err)
+{
+    if (!yyjson_is_uint(v)) {
+        cu_error_set(err, "the result must be a modifier mask (an unsigned integer)");
+        return false;
+    }
+    *out = yyjson_get_uint(v);
+    return true;
+}
+
+static bool conv_launch(yyjson_val *v, cu_launch *out, cu_error *err)
+{
+    static const char *const keys[] = { "launched", "activated", "note", "app", NULL };
+    out->note = NULL;
+    out->activated = false;
+    if (!only_keys(v, keys, "the result", err) || !get_bool(v, "launched", &out->launched, "the result", err) ||
+        !opt_str(v, "app", "the result", err))
+        return false;
+    if (out->launched && !get_bool(v, "activated", &out->activated, "the result", err)) return false;
+    if (yyjson_obj_get(v, "note") && !get_str(v, "note", &out->note, "the result", err)) return false;
+    return true;
+}
+
+static bool conv_display(yyjson_val *v, cu_display *d, const char *what, cu_error *err)
+{
+    static const char *const keys[] = { "displayId", "isMain", "originX", "originY", "width",
+                                        "height", "pixelsWide", "pixelsHigh", NULL };
+    return only_keys(v, keys, what, err) && get_u32(v, "displayId", &d->id, what, err) &&
+           get_bool(v, "isMain", &d->is_main, what, err) &&
+           get_int(v, "originX", &d->origin_x, what, err) && get_int(v, "originY", &d->origin_y, what, err) &&
+           get_int(v, "width", &d->width, what, err) && get_int(v, "height", &d->height, what, err) &&
+           get_int(v, "pixelsWide", &d->pixels_wide, what, err) &&
+           get_int(v, "pixelsHigh", &d->pixels_high, what, err);
+}
+
+static bool conv_app(yyjson_val *v, cu_app *a, const char *what, cu_error *err)
+{
+    static const char *const keys[] = { "bundleId", "localizedName", "pid", "isActive", NULL };
+    a->bundle_id = a->localized_name = NULL;
+    if (only_keys(v, keys, what, err) && get_str(v, "bundleId", &a->bundle_id, what, err) &&
+        get_str(v, "localizedName", &a->localized_name, what, err) && get_int(v, "pid", &a->pid, what, err) &&
+        get_bool(v, "isActive", &a->is_active, what, err))
+        return true;
+    free(a->bundle_id);
+    free(a->localized_name);
+    return false;
+}
+
+static bool conv_window(yyjson_val *v, cu_window *w, const char *what, cu_error *err)
+{
+    static const char *const keys[] = { "bundleId", "ownerName", "windowTitle", "displayId",
+                                        "bounds", "windowNumber", "layer", NULL };
+    static const char *const bounds_keys[] = { "x", "y", "width", "height", NULL };
+    yyjson_val *b;
+    char bw[96];
+    w->bundle_id = w->owner_name = w->title = NULL;
+    snprintf(bw, sizeof bw, "%s's bounds", what);
+    if (only_keys(v, keys, what, err) && get_str(v, "bundleId", &w->bundle_id, what, err) &&
+        get_str(v, "ownerName", &w->owner_name, what, err) &&
+        get_str(v, "windowTitle", &w->title, what, err) && get_u32(v, "displayId", &w->display_id, what, err) &&
+        (b = field(v, "bounds", what, err)) != NULL && only_keys(b, bounds_keys, bw, err) &&
+        get_int(b, "x", &w->x, bw, err) && get_int(b, "y", &w->y, bw, err) &&
+        get_int(b, "width", &w->width, bw, err) && get_int(b, "height", &w->height, bw, err) &&
+        get_int(v, "windowNumber", &w->number, what, err) && get_int(v, "layer", &w->layer, what, err))
+        return true;
+    free(w->bundle_id);
+    free(w->owner_name);
+    free(w->title);
+    return false;
+}
+
+/* An array of records, each converted by conv into a malloc'd array. */
+#define CONV_LIST(fn, type, conv, item_free)                                    \
+    static bool fn(yyjson_val *v, type **out, size_t *count, cu_error *err)    \
+    {                                                                          \
+        size_t i, n;                                                           \
+        char what[32];                                                         \
+        if (!yyjson_is_arr(v)) {                                               \
+            cu_error_set(err, "the result must be a list");                    \
+            return false;                                                      \
+        }                                                                      \
+        n = yyjson_arr_size(v);                                                \
+        *out = malloc((n ? n : 1) * sizeof **out);                             \
+        if (!*out) abort();                                                    \
+        for (i = 0; i < n; i++) {                                              \
+            snprintf(what, sizeof what, "item %lu", (unsigned long)i);         \
+            if (!conv(yyjson_arr_get(v, i), &(*out)[i], what, err)) {          \
+                while (i--) item_free(&(*out)[i]);                             \
+                free(*out);                                                    \
+                return false;                                                  \
+            }                                                                  \
+        }                                                                      \
+        *count = n;                                                            \
+        return true;                                                           \
+    }
+
+static void display_free(cu_display *d) { (void)d; }
+static void app_free(cu_app *a)
+{
+    free(a->bundle_id);
+    free(a->localized_name);
+}
+static void window_free(cu_window *w)
+{
+    free(w->bundle_id);
+    free(w->owner_name);
+    free(w->title);
+}
+
+CONV_LIST(conv_displays, cu_display, conv_display, display_free)
+CONV_LIST(conv_apps, cu_app, conv_app, app_free)
+CONV_LIST(conv_windows, cu_window, conv_window, window_free)
+
+static bool conv_shot(yyjson_val *v, cu_shot *s, cu_error *err)
+{
+    static const char *const keys[] = { "base64", "width", "height", "displayId", "originX",
+                                        "originY", "displayWidth", "displayHeight", NULL };
+    const char *w = "the result";
+    s->base64 = NULL;
+    if (only_keys(v, keys, w, err) && get_int(v, "width", &s->width, w, err) &&
+        get_int(v, "height", &s->height, w, err) && get_u32(v, "displayId", &s->display_id, w, err) &&
+        get_int(v, "originX", &s->origin_x, w, err) && get_int(v, "originY", &s->origin_y, w, err) &&
+        get_int(v, "displayWidth", &s->display_width, w, err) &&
+        get_int(v, "displayHeight", &s->display_height, w, err) && get_str(v, "base64", &s->base64, w, err))
+        return true;
+    return false;
+}
+
+static bool conv_image(yyjson_val *v, cu_image *im, cu_error *err)
+{
+    static const char *const keys[] = { "base64", "width", "height", "displayId", "regionScreen", NULL };
+    const char *w = "the result";
+    im->base64 = NULL;
+    return only_keys(v, keys, w, err) && get_int(v, "width", &im->width, w, err) &&
+           get_int(v, "height", &im->height, w, err) && get_str(v, "base64", &im->base64, w, err);
+}
+
+/* ---- Checking a whole scenario at load ------------------------------------ */
+
+static bool check(const char *name, yyjson_val *v, cu_error *err)
+{
+    bool b;
+    char *s;
+    cu_point p;
+    uint64_t m;
+    cu_launch l;
+    cu_shot shot;
+    cu_image im;
+    size_t n, i;
+    cu_display *d;
+    cu_app *a;
+    cu_window *w;
+    static const char *const voids[] = { "double_click", "left_click", "middle_click", "right_click",
+                                         "triple_click", "hold_key", "key", "left_click_drag",
+                                         "left_mouse_down", "left_mouse_up", "mouse_move",
+                                         "scroll_directional", "type_text", "wait", "write_clipboard",
+                                         NULL };
+    static const char *const strings[] = { "frontmost_bundle", "host_display_name", "read_clipboard",
+                                           "write_jpeg_to_disk", NULL };
+    for (i = 0; voids[i]; i++)
+        if (strcmp(name, voids[i]) == 0) return conv_void(v, err);
+    for (i = 0; strings[i]; i++)
+        if (strcmp(name, strings[i]) == 0) {
+            if (!conv_string(v, &s, err)) return false;
+            free(s);
+            return true;
+        }
+    if (strcmp(name, "unhide_host") == 0) return conv_unhide(v, err);
+    if (strcmp(name, "hide_host") == 0) return conv_hide(v, &b, err);
+    if (strcmp(name, "host_window_at_point") == 0) return conv_bool(v, &b, err);
+    if (strcmp(name, "cursor_position") == 0) return conv_point(v, &p, err);
+    if (strcmp(name, "parse_modifiers") == 0) return conv_mods(v, &m, err);
+    if (strcmp(name, "open_application") == 0) {
+        if (!conv_launch(v, &l, err)) return false;
+        free(l.note);
+        return true;
+    }
+    if (strcmp(name, "screenshot") == 0) {
+        if (!conv_shot(v, &shot, err)) return false;
+        free(shot.base64);
+        return true;
+    }
+    if (strcmp(name, "zoom_region") == 0) {
+        if (!conv_image(v, &im, err)) return false;
+        free(im.base64);
+        return true;
+    }
+    if (strcmp(name, "list_displays") == 0) {
+        if (!conv_displays(v, &d, &n, err)) return false;
+        free(d);
+        return true;
+    }
+    if (strcmp(name, "list_running_applications") == 0) {
+        if (!conv_apps(v, &a, &n, err)) return false;
+        for (i = 0; i < n; i++) app_free(&a[i]);
+        free(a);
+        return true;
+    }
+    if (strcmp(name, "list_window_locations") == 0) {
+        if (!conv_windows(v, &w, &n, err)) return false;
+        for (i = 0; i < n; i++) window_free(&w[i]);
+        free(w);
+        return true;
+    }
+    cu_error_set(err, "no such backend call");
+    return false;
+}
+
+static bool is_raise(yyjson_val *v)
+{
+    return yyjson_is_obj(v) && yyjson_obj_size(v) == 1 && yyjson_obj_get(v, "raise");
+}
+
+static bool check_raise(yyjson_val *v, cu_error *err)
+{
+    yyjson_val *spec = yyjson_obj_get(v, "raise");
+    if (yyjson_is_arr(spec) && yyjson_arr_size(spec) == 2 && yyjson_is_str(yyjson_arr_get(spec, 0)) &&
+        yyjson_is_str(yyjson_arr_get(spec, 1)))
+        return true;
+    cu_error_set(err, "raise must be [type, message]");
+    return false;
+}
+
+/* ---- State ---------------------------------------------------------------- */
+
+static yyjson_mut_doc *g_doc;
+static yyjson_mut_val *g_calls;
+static yyjson_val *g_defaults, *g_canned, *g_listdir;
+static size_t g_used[64];
+static char *g_host;
+static char *g_clipboard;
+static size_t g_clipboard_len;
+static double g_clock = 1000.0;
+
+bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
+{
+    yyjson_val *host = yyjson_obj_get(scenario, "host_bundle"), *key, *queue, *item;
+    yyjson_obj_iter it;
+    yyjson_arr_iter ai;
+    cu_error why;
     size_t i;
     g_defaults = defaults;
-    g_listdir = jv_obj_get(scenario, "listdir");
+    g_canned = yyjson_obj_get(scenario, "canned");
+    g_listdir = yyjson_obj_get(scenario, "listdir");
     free(g_host);
-    g_host = host && jv_kind_of(host) == JV_STR ? jv_str_to_utf8(host) : NULL;
-    jv_unref(g_calls);
-    g_calls = jv_arr();
-    jv_unref(g_canned);
-    g_canned = jv_obj();
-    jv_unref(g_canned_used);
-    g_canned_used = jv_obj();
-    if (canned && jv_kind_of(canned) == JV_OBJ) {
-        for (i = 0; i < jv_obj_len(canned); i++) {
-            char *name = jv_str_to_utf8(jv_obj_key(canned, i));
-            if (!jv_obj_get(defaults, name)) {
-                fprintf(stderr, "fake: canned results for unknown cu function: %s\n", name);
-                exit(2);
-            }
-            jv_obj_set(g_canned, name, jv_ref(jv_obj_val(canned, i)));
-            jv_obj_set(g_canned_used, name, jv_int(0));
-            free(name);
+    g_host = yyjson_is_str(host) ? dup(yyjson_get_str(host)) : NULL;
+    yyjson_mut_doc_free(g_doc);
+    g_doc = yyjson_mut_doc_new(NULL);
+    g_calls = yyjson_mut_arr(g_doc);
+    yyjson_mut_doc_set_root(g_doc, g_calls);
+    memset(g_used, 0, sizeof g_used);
+    g_clock = 1000.0;
+
+    yyjson_obj_iter_init(defaults, &it);
+    while ((key = yyjson_obj_iter_next(&it)) != NULL) {
+        if (!check(yyjson_get_str(key), yyjson_obj_iter_get_val(key), &why)) {
+            cu_error_set(err, "defaults.json: %s: %s", yyjson_get_str(key), why.text);
+            return false;
         }
     }
-    jv_unref(g_clipboard);
-    g_clipboard = jv_ref(jv_obj_get(defaults, "read_clipboard"));
-    g_clock = 1000.0;
-}
-
-jv *fake_calls(void) { return g_calls; }
-
-void fake_append_call(const char *name, jv *params)
-{
-    jv *call = jv_arr();
-    jv_arr_push(call, dup_str(name));
-    jv_arr_push(call, params);
-    jv_arr_push(g_calls, call);
-    if (g_stream) {
-        char *text = json_dump_py(call, 0);
-        fprintf(g_stream, "%s\n", text);
-        fflush(g_stream);
-        free(text);
+    if (g_canned && !yyjson_is_obj(g_canned)) {
+        cu_error_set(err, "canned must be an object");
+        return false;
     }
+    if (yyjson_obj_size(g_canned) > sizeof g_used / sizeof *g_used) {
+        cu_error_set(err, "too many canned calls");
+        return false;
+    }
+    yyjson_obj_iter_init(g_canned, &it);
+    while ((key = yyjson_obj_iter_next(&it)) != NULL) {
+        queue = yyjson_obj_iter_get_val(key);
+        if (!yyjson_obj_get(defaults, yyjson_get_str(key))) {
+            cu_error_set(err, "canned results for an unknown backend call: %s", yyjson_get_str(key));
+            return false;
+        }
+        if (!yyjson_is_arr(queue)) {
+            cu_error_set(err, "canned %s must be a list", yyjson_get_str(key));
+            return false;
+        }
+        i = 0;
+        yyjson_arr_iter_init(queue, &ai);
+        while ((item = yyjson_arr_iter_next(&ai)) != NULL) {
+            if (is_raise(item) ? !check_raise(item, &why) : !check(yyjson_get_str(key), item, &why)) {
+                cu_error_set(err, "canned %s[%lu]: %s", yyjson_get_str(key), (unsigned long)i, why.text);
+                return false;
+            }
+            i++;
+        }
+    }
+    free(g_clipboard);
+    g_clipboard = dup(yyjson_get_str(yyjson_obj_get(defaults, "read_clipboard")));
+    g_clipboard_len = strlen(g_clipboard);
+    return true;
 }
 
-void fake_stream_calls(FILE *f) { g_stream = f; }
+yyjson_mut_doc *fake_calls_doc(void) { return g_doc; }
+yyjson_mut_val *fake_calls(void) { return g_calls; }
+
+void fake_append_call(const char *name, yyjson_mut_val *params)
+{
+    yyjson_mut_val *call = yyjson_mut_arr(g_doc);
+    yyjson_mut_arr_add_strcpy(g_doc, call, name);
+    yyjson_mut_arr_append(call, params);
+    yyjson_mut_arr_append(g_calls, call);
+}
 
 void fake_advance(double seconds) { g_clock += seconds; }
-
 double fake_now(void) { return g_clock; }
 
-/* fake_cu._call: log the call, then pop the queue. Returns the canned
-   result (new reference), NULL with the exception set, or &NO_RESULT. */
-#define NO_RESULT ((jv *)&no_result_tag)
-static jv *call(const char *name, jv *params, cu_exc *e)
+/* ---- Calls ---------------------------------------------------------------- */
+
+static yyjson_mut_val *params(void) { return yyjson_mut_obj(g_doc); }
+
+static void p_num(yyjson_mut_val *p, const char *k, double v) { yyjson_mut_obj_add_real(g_doc, p, k, v); }
+static void p_int(yyjson_mut_val *p, const char *k, int64_t v) { yyjson_mut_obj_add_int(g_doc, p, k, v); }
+static void p_null(yyjson_mut_val *p, const char *k) { yyjson_mut_obj_add_null(g_doc, p, k); }
+static void p_str(yyjson_mut_val *p, const char *k, const char *v) { yyjson_mut_obj_add_strcpy(g_doc, p, k, v); }
+static void p_strn(yyjson_mut_val *p, const char *k, const char *v, size_t n)
 {
-    const jv *queue = jv_obj_get(g_canned, name);
-    jv *used, *r;
-    long long k;
-    fake_append_call(name, params);
-    if (!queue || jv_kind_of(queue) != JV_ARR) return NO_RESULT;
-    used = jv_obj_get(g_canned_used, name);
-    k = jv_int_val(used);
-    if ((size_t)k >= jv_arr_len(queue)) return NO_RESULT;
-    jv_obj_set(g_canned_used, name, jv_int(k + 1));
-    r = jv_arr_get(queue, (size_t)k);
-    if (jv_kind_of(r) == JV_OBJ && jv_obj_len(r) == 1 && jv_obj_get(r, "raise")) {
-        const jv *spec = jv_obj_get(r, "raise");
-        char *type = jv_str_to_utf8(jv_arr_get(spec, 0));
-        const jv *msg = jv_arr_get(spec, 1);
-        char *text;
-        /* str() of a KeyError is the repr of its argument. */
-        text = strcmp(type, "KeyError") == 0 ? py_repr_unicode(msg) : jv_str_to_utf8(msg);
-        cu_raise(e, type, "%s", text);
-        free(type);
-        free(text);
-        return NULL;
-    }
-    return jv_ref(r);
+    yyjson_mut_obj_add_strncpy(g_doc, p, k, v, n);
 }
 
-/* fake_cu._default */
-static jv *dflt(const char *name, jv *r)
+static yyjson_mut_val *xy(double x, double y)
 {
-    if (r != NO_RESULT) return r;
-    return jv_ref(jv_obj_get(g_defaults, name));
-}
-
-static jv *ret(const char *name, jv *params, cu_exc *e)
-{
-    jv *r = call(name, params, e);
-    if (!r) return NULL;
-    return dflt(name, r);
-}
-
-static void ret_void(const char *name, jv *params, cu_exc *e) { jv_unref(ret(name, params, e)); }
-
-static jv *xy(double x, double y)
-{
-    jv *p = jv_obj();
-    jv_obj_set(p, "x", jv_float(x));
-    jv_obj_set(p, "y", jv_float(y));
+    yyjson_mut_val *p = params();
+    p_num(p, "x", x);
+    p_num(p, "y", y);
     return p;
 }
 
-/* ---- backend.h ---- */
+/* Log the call and take its result: the next canned one, or the default.
+   False, with err set, when the canned result raises. */
+static bool take(const char *name, yyjson_mut_val *p, yyjson_val **out, bool *canned, cu_error *err)
+{
+    yyjson_val *queue = yyjson_obj_get(g_canned, name), *key, *v;
+    yyjson_obj_iter it;
+    size_t slot = 0;
+    fake_append_call(name, p);
+    *canned = false;
+    *out = yyjson_obj_get(g_defaults, name);
+    if (!queue) return true;
+    yyjson_obj_iter_init(g_canned, &it);
+    while ((key = yyjson_obj_iter_next(&it)) != NULL && strcmp(yyjson_get_str(key), name) != 0) slot++;
+    if (g_used[slot] >= yyjson_arr_size(queue)) return true;
+    v = yyjson_arr_get(queue, g_used[slot]++);
+    if (is_raise(v)) {
+        cu_error_set(err, "%s", yyjson_get_str(yyjson_arr_get(yyjson_obj_get(v, "raise"), 1)));
+        return false;
+    }
+    *out = v;
+    *canned = true;
+    return true;
+}
+
+static bool call_void(const char *name, yyjson_mut_val *p, cu_error *err)
+{
+    yyjson_val *v;
+    bool canned;
+    return take(name, p, &v, &canned, err) && conv_void(v, err);
+}
 
 void cu_backend_init(void) {}
 
 const char *cu_host_bundle(void) { return g_host; }
 
-jv *cu_list_displays(cu_exc *e) { return ret("list_displays", jv_obj(), e); }
-
-jv *cu_screenshot(const jv *display_id, double jpeg_quality, int max_dim, cu_exc *e)
+bool cu_list_displays(cu_display **out, size_t *count, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "display_id", display_id ? jv_ref((jv *)display_id) : jv_null());
-    jv_obj_set(p, "jpeg_quality", jv_float(jpeg_quality));
-    jv_obj_set(p, "max_dim", jv_int(max_dim));
-    return ret("screenshot", p, e);
+    yyjson_val *v;
+    bool canned;
+    return take("list_displays", params(), &v, &canned, err) && conv_displays(v, out, count, err);
 }
 
-jv *cu_zoom_region(const jv *display_id, double x, double y, double w, double h, cu_exc *e)
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err)
 {
-    jv *p = jv_obj(), *region = jv_arr();
-    jv_arr_push(region, jv_float(x));
-    jv_arr_push(region, jv_float(y));
-    jv_arr_push(region, jv_float(w));
-    jv_arr_push(region, jv_float(h));
-    jv_obj_set(p, "display_id", jv_ref((jv *)display_id));
-    jv_obj_set(p, "region_screen", region);
-    jv_obj_set(p, "jpeg_quality", jv_float(0.85));
-    return ret("zoom_region", p, e);
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    if (display_id) p_int(p, "display_id", *display_id);
+    else p_null(p, "display_id");
+    p_num(p, "jpeg_quality", jpeg_quality);
+    p_int(p, "max_dim", max_dim);
+    return take("screenshot", p, &v, &canned, err) && conv_shot(v, out, err);
 }
 
-jv *cu_write_jpeg_to_disk(const char *b64, cu_exc *e)
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height,
+                    cu_image *out, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "b64", dup_str(b64));
-    return ret("write_jpeg_to_disk", p, e);
+    yyjson_mut_val *p = params(), *region = yyjson_mut_arr(g_doc);
+    yyjson_val *v;
+    bool canned;
+    yyjson_mut_arr_add_real(g_doc, region, x);
+    yyjson_mut_arr_add_real(g_doc, region, y);
+    yyjson_mut_arr_add_real(g_doc, region, width);
+    yyjson_mut_arr_add_real(g_doc, region, height);
+    p_int(p, "display_id", display_id);
+    yyjson_mut_obj_add_val(g_doc, p, "region_screen", region);
+    p_num(p, "jpeg_quality", 0.85);
+    return take("zoom_region", p, &v, &canned, err) && conv_image(v, out, err);
 }
 
-jv *cu_cursor_position(cu_exc *e) { return ret("cursor_position", jv_obj(), e); }
-
-void cu_mouse_move(double x, double y, cu_exc *e) { ret_void("mouse_move", xy(x, y), e); }
-
-static void click(const char *name, double x, double y, unsigned long long flags, cu_exc *e)
+bool cu_write_jpeg_to_disk(const char *base64, char **path, cu_error *err)
 {
-    jv *p = xy(x, y);
-    jv_obj_set(p, "flags", jv_int((long long)flags));
-    ret_void(name, p, e);
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    p_str(p, "b64", base64);
+    return take("write_jpeg_to_disk", p, &v, &canned, err) && conv_string(v, path, err);
 }
 
-void cu_left_click(double x, double y, unsigned long long f, cu_exc *e) { click("left_click", x, y, f, e); }
-void cu_right_click(double x, double y, unsigned long long f, cu_exc *e) { click("right_click", x, y, f, e); }
-void cu_middle_click(double x, double y, unsigned long long f, cu_exc *e) { click("middle_click", x, y, f, e); }
-void cu_double_click(double x, double y, unsigned long long f, cu_exc *e) { click("double_click", x, y, f, e); }
-void cu_triple_click(double x, double y, unsigned long long f, cu_exc *e) { click("triple_click", x, y, f, e); }
-
-static jv *xy_none(void)
+bool cu_cursor_position(cu_point *out, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "x", jv_null());
-    jv_obj_set(p, "y", jv_null());
+    yyjson_val *v;
+    bool canned;
+    return take("cursor_position", params(), &v, &canned, err) && conv_point(v, out, err);
+}
+
+bool cu_mouse_move(double x, double y, cu_error *err) { return call_void("mouse_move", xy(x, y), err); }
+
+bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, cu_error *err)
+{
+    static const char *const left[] = { "left_click", "double_click", "triple_click" };
+    const char *name = button == CU_BUTTON_RIGHT ? "right_click"
+                       : button == CU_BUTTON_MIDDLE ? "middle_click"
+                       : left[clicks >= 3 ? 2 : clicks == 2 ? 1 : 0];
+    yyjson_mut_val *p = xy(x, y);
+    yyjson_mut_obj_add_uint(g_doc, p, "flags", mods);
+    return call_void(name, p, err);
+}
+
+static yyjson_mut_val *xy_none(void)
+{
+    yyjson_mut_val *p = params();
+    p_null(p, "x");
+    p_null(p, "y");
     return p;
 }
 
-void cu_left_mouse_down(cu_exc *e) { ret_void("left_mouse_down", xy_none(), e); }
-void cu_left_mouse_up(cu_exc *e) { ret_void("left_mouse_up", xy_none(), e); }
+bool cu_left_mouse_down(cu_error *err) { return call_void("left_mouse_down", xy_none(), err); }
+bool cu_left_mouse_up(cu_error *err) { return call_void("left_mouse_up", xy_none(), err); }
 
-void cu_left_click_drag(double ex, double ey, const double *start_xy, cu_exc *e)
+bool cu_left_click_drag(double end_x, double end_y, const cu_point *start, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "end_x", jv_float(ex));
-    jv_obj_set(p, "end_y", jv_float(ey));
-    jv_obj_set(p, "start_x", start_xy ? jv_float(start_xy[0]) : jv_null());
-    jv_obj_set(p, "start_y", start_xy ? jv_float(start_xy[1]) : jv_null());
-    jv_obj_set(p, "steps", jv_int(20));
-    jv_obj_set(p, "dwell", jv_float(0.01));
-    ret_void("left_click_drag", p, e);
+    yyjson_mut_val *p = params();
+    p_num(p, "end_x", end_x);
+    p_num(p, "end_y", end_y);
+    if (start) {
+        p_num(p, "start_x", start->x);
+        p_num(p, "start_y", start->y);
+    } else {
+        p_null(p, "start_x");
+        p_null(p, "start_y");
+    }
+    p_int(p, "steps", 20);
+    p_num(p, "dwell", 0.01);
+    return call_void("left_click_drag", p, err);
 }
 
-void cu_scroll_directional(double x, double y, const jv *direction, long long amount, cu_exc *e)
+bool cu_scroll(double x, double y, cu_scroll_dir dir, int64_t amount, cu_error *err)
 {
-    jv *p = xy(x, y);
-    jv_obj_set(p, "direction", jv_ref((jv *)direction));
-    jv_obj_set(p, "amount", jv_int(amount));
-    ret_void("scroll_directional", p, e);
+    static const char *const names[] = { "up", "down", "left", "right" };
+    yyjson_mut_val *p = xy(x, y);
+    p_str(p, "direction", names[dir]);
+    p_int(p, "amount", amount);
+    return call_void("scroll_directional", p, err);
 }
 
-void cu_key(const jv *combo, long long repeat, cu_exc *e)
+bool cu_key(const char *combo, size_t len, int repeat, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "combo", jv_ref((jv *)combo));
-    jv_obj_set(p, "repeat", jv_int(repeat));
-    ret_void("key", p, e);
+    yyjson_mut_val *p = params();
+    p_strn(p, "combo", combo, len);
+    p_int(p, "repeat", repeat);
+    return call_void("key", p, err);
 }
 
-void cu_hold_key(const jv *combo, double duration, cu_exc *e)
+bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
 {
-    jv *p = jv_obj(), *r;
-    jv_obj_set(p, "combo", jv_ref((jv *)combo));
-    jv_obj_set(p, "duration", jv_float(duration));
-    r = call("hold_key", p, e);
-    if (!r) return;
-    fake_advance(duration > 0.0 ? duration : 0.0);
-    jv_unref(dflt("hold_key", r));
+    yyjson_mut_val *p = params();
+    p_strn(p, "combo", combo, len);
+    p_num(p, "duration", seconds);
+    if (!call_void("hold_key", p, err)) return false;
+    fake_advance(seconds > 0 ? seconds : 0);
+    return true;
 }
 
-void cu_type_text(const jv *text, cu_exc *e)
+bool cu_type_text(const char *text, size_t len, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "text", jv_ref((jv *)text));
-    jv_obj_set(p, "per_char_delay", jv_float(0.0));
-    ret_void("type_text", p, e);
+    yyjson_mut_val *p = params();
+    p_strn(p, "text", text, len);
+    p_num(p, "per_char_delay", 0.0);
+    return call_void("type_text", p, err);
 }
 
-unsigned long long cu_parse_modifiers(const jv *text, cu_exc *e)
+bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *err)
 {
-    jv *p = jv_obj(), *r;
-    unsigned long long flags = 0;
-    jv_obj_set(p, "text", jv_ref((jv *)text));
-    r = ret("parse_modifiers", p, e);
-    if (!r) return 0;
-    if (jv_kind_of(r) == JV_INT || jv_kind_of(r) == JV_BOOL) flags = (unsigned long long)jv_int_val(r);
-    jv_unref(r);
-    return flags;
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    p_strn(p, "text", text, len);
+    return take("parse_modifiers", p, &v, &canned, err) && conv_mods(v, mods, err);
 }
 
-jv *cu_open_application(const jv *app, cu_exc *e)
+bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "app", jv_ref((jv *)app));
-    jv_obj_set(p, "wait_seconds", jv_float(3.0));
-    return ret("open_application", p, e);
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    p_strn(p, "app", app, len);
+    p_num(p, "wait_seconds", 3.0);
+    return take("open_application", p, &v, &canned, err) && conv_launch(v, out, err);
 }
 
-static jv *bundle_none(void)
+static yyjson_mut_val *bundle_none(void)
 {
-    jv *p = jv_obj();
-    jv_obj_set(p, "bundle_id", jv_null());
+    yyjson_mut_val *p = params();
+    p_null(p, "bundle_id");
     return p;
 }
 
-jv *cu_hide_host(cu_exc *e) { return ret("hide_host", bundle_none(), e); }
-jv *cu_unhide_host(cu_exc *e) { return ret("unhide_host", bundle_none(), e); }
-jv *cu_host_display_name(cu_exc *e) { return ret("host_display_name", jv_obj(), e); }
-jv *cu_frontmost_bundle(cu_exc *e) { return ret("frontmost_bundle", jv_obj(), e); }
-
-int cu_host_window_at_point(double x, double y, cu_exc *e)
+bool cu_hide_host(bool *hidden, cu_error *err)
 {
-    jv *r = ret("host_window_at_point", xy(x, y), e);
-    int hit;
-    if (!r) return 0;
-    hit = py_truthy(r);
-    jv_unref(r);
-    return hit;
+    yyjson_val *v;
+    bool canned;
+    return take("hide_host", bundle_none(), &v, &canned, err) && conv_hide(v, hidden, err);
 }
 
-jv *cu_list_window_locations(const char *const *bundle_ids, int n, cu_exc *e)
+bool cu_unhide_host(cu_error *err)
 {
-    jv *p = jv_obj(), *ids = jv_arr();
-    int i;
-    for (i = 0; i < n; i++) jv_arr_push(ids, dup_str(bundle_ids[i]));
-    jv_obj_set(p, "bundle_ids", ids);
-    return ret("list_window_locations", p, e);
+    yyjson_val *v;
+    bool canned;
+    return take("unhide_host", bundle_none(), &v, &canned, err) && conv_unhide(v, err);
 }
 
-jv *cu_list_running_applications(cu_exc *e) { return ret("list_running_applications", jv_obj(), e); }
-
-jv *cu_read_clipboard(cu_exc *e)
+bool cu_host_display_name(char **name, cu_error *err)
 {
-    jv *r = call("read_clipboard", jv_obj(), e);
-    if (r == NO_RESULT) return jv_ref(g_clipboard);
-    return r;
+    yyjson_val *v;
+    bool canned;
+    return take("host_display_name", params(), &v, &canned, err) && conv_string(v, name, err);
 }
 
-void cu_write_clipboard(const jv *text, cu_exc *e)
+bool cu_frontmost_bundle(char **bundle_id, cu_error *err)
 {
-    jv *p = jv_obj(), *r;
-    jv_obj_set(p, "text", jv_ref((jv *)text));
-    r = call("write_clipboard", p, e);
-    if (!r) return;
-    jv_unref(g_clipboard);
-    g_clipboard = jv_ref((jv *)text);
-    jv_unref(dflt("write_clipboard", r));
+    yyjson_val *v;
+    bool canned;
+    return take("frontmost_bundle", params(), &v, &canned, err) && conv_string(v, bundle_id, err);
 }
 
-void cu_wait(long long ms, cu_exc *e)
+bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err)
 {
-    jv *p = jv_obj(), *r;
-    jv_obj_set(p, "ms", jv_int(ms));
-    r = call("wait", p, e);
-    if (!r) return;
+    yyjson_val *v;
+    bool canned;
+    return take("host_window_at_point", xy(x, y), &v, &canned, err) && conv_bool(v, hit, err);
+}
+
+bool cu_list_window_locations(const char *const *bundle_ids, size_t n, cu_window **out, size_t *count,
+                              cu_error *err)
+{
+    yyjson_mut_val *p = params(), *ids = yyjson_mut_arr(g_doc);
+    yyjson_val *v;
+    bool canned;
+    size_t i;
+    for (i = 0; i < n; i++) yyjson_mut_arr_add_strcpy(g_doc, ids, bundle_ids[i]);
+    yyjson_mut_obj_add_val(g_doc, p, "bundle_ids", ids);
+    return take("list_window_locations", p, &v, &canned, err) && conv_windows(v, out, count, err);
+}
+
+bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err)
+{
+    yyjson_val *v;
+    bool canned;
+    return take("list_running_applications", params(), &v, &canned, err) && conv_apps(v, out, count, err);
+}
+
+bool cu_read_clipboard(char **text, size_t *len, cu_error *err)
+{
+    yyjson_val *v;
+    bool canned;
+    if (!take("read_clipboard", params(), &v, &canned, err)) return false;
+    if (!canned) {
+        *text = dup_n(g_clipboard, g_clipboard_len);
+        *len = g_clipboard_len;
+        return true;
+    }
+    if (!conv_string(v, text, err)) return false;
+    *len = yyjson_get_len(v);
+    return true;
+}
+
+bool cu_write_clipboard(const char *text, size_t len, cu_error *err)
+{
+    yyjson_mut_val *p = params();
+    p_strn(p, "text", text, len);
+    if (!call_void("write_clipboard", p, err)) return false;
+    free(g_clipboard);
+    g_clipboard = dup_n(text, len);
+    g_clipboard_len = len;
+    return true;
+}
+
+bool cu_wait(int64_t ms, cu_error *err)
+{
+    yyjson_mut_val *p = params();
+    p_int(p, "ms", ms);
+    if (!call_void("wait", p, err)) return false;
     fake_advance((ms > 0 ? (double)ms : 0.0) / 1000.0);
-    jv_unref(dflt("wait", r));
+    return true;
 }
 
-/* ---- sys.h: the files half (fake_clock.c has the clock half) ---- */
+/* ---- sys.h: the files half ------------------------------------------------ */
 
-jv *sys_listdir(const char *path)
+char **sys_listdir(const char *path, size_t *count)
 {
-    const jv *names = g_listdir ? jv_obj_get(g_listdir, path) : NULL;
-    if (!names || jv_kind_of(names) != JV_ARR) return NULL;
-    return jv_ref((jv *)names);
+    yyjson_val *names = yyjson_obj_get(g_listdir, path), *item;
+    yyjson_arr_iter it;
+    char **out;
+    size_t i = 0;
+    if (!yyjson_is_arr(names)) return NULL;
+    out = malloc((yyjson_arr_size(names) + 1) * sizeof *out);
+    if (!out) abort();
+    yyjson_arr_iter_init(names, &it);
+    while ((item = yyjson_arr_iter_next(&it)) != NULL)
+        if (yyjson_is_str(item)) out[i++] = fake_raw_bytes(yyjson_get_str(item), yyjson_get_len(item), NULL);
+    *count = i;
+    return out;
 }
 
 const char *sys_home(void) { return "~"; }

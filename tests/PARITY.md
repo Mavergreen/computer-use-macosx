@@ -12,7 +12,9 @@ drifted, and ignores the annotations described below.
 ## Stays exact
 
 - The JSON-RPC and MCP framing: the initialize reply, including serverInfo
-  `0.5.0`; request ids echoed with their JSON type and value; which requests
+  `0.5.0`; request ids echoed with their JSON type and value, a fraction
+  spelled as Python spelled it (`1e+20`) and a number beyond a double as
+  `Infinity` (`ids`); which requests
   get replies; and the error codes.
 - `tools/list`: tool names, descriptions and input schemas.
 - Successful tool results: text, image content, and their order, including
@@ -63,11 +65,63 @@ the text, case-sensitively:
   mentions, and all other items compare exactly.
 
 A mention names the tool or the argument at fault, or the application or
-value the message is about. It is never a Python class name. The recorded
-wording is Python's, so a mention must occur in it too: a line whose recorded
-text names nothing but a Python exception has an empty `mentions`, and gains
-mentions in the commit that rewords it. Everything else in the recording
-compares as before, and a bare string compares byte for byte.
+value the message is about. It is never a Python class name. The runner looks
+for it in the engine's text. Where the recorded text names something besides
+a Python exception, the mention is taken from it, so it occurs in both. Where
+the recorded text names nothing but the exception (`TypeError: 'int' object
+is not iterable`), the mention is what the engine's text names instead: the
+tool and the argument (`request_access`, `apps`). A line still worded only by
+Python has an empty `mentions` until the engine rewords it. Everything else in
+the recording compares as before, and a bare string compares byte for byte.
+
+## Re-expected recordings
+
+Where the engine departs from the recording on purpose, the expected file
+holds what the engine does, and Python's recording moves, unchanged, under
+`"recorded": {"stdout": ..., "calls": ..., "exit": ...}`. The runner compares
+the engine with the top level and ignores `recorded`;
+`tests/protocol-record-test.sh` compares a fresh Python recording with
+`recorded`. Each such file is listed, with its reasons, in the commit that
+re-expected it. The departures are:
+
+- The defects below, fixed.
+- An argument the engine cannot read as its type is refused with a tool
+  error that names the tool and the argument, before anything happens on the
+  desktop, where Python failed only after the focus check and the hide
+  (`type` with a number). What succeeded in Python still succeeds, with the
+  same text: see "Text arguments" below.
+- `read_clipboard` after `write_clipboard` with a number or null answers
+  with the text `"5"` or `""`. Python answered with the JSON value itself
+  (`5`, `null`), which is not a text item (`simple-tools`).
+- Counts are of Unicode characters, not UTF-16 units: `type` with one emoji
+  types 1 grapheme, not 2.
+- A lone surrogate in a request, escaped or as raw bytes, is read as U+FFFD.
+  A pair written as two 3-byte sequences (CESU-8) is read as the character it
+  encodes. Any other invalid UTF-8 leaves the line unread, as in Python.
+- Malformed input no longer stops the engine: a message that is not a JSON
+  object is ignored, `params` that is not an object counts as `{}`, and a
+  method or tool name that is not ASCII is answered like any other.
+
+The fake backend converts every canned result to the typed result of its
+call when the scenario loads, and a value no backend can return is a load
+error. Scenarios whose canned results did not convert were changed and
+re-recorded, as their commit lists. Display geometry is integral: a display's
+origin, size and pixel size are whole numbers, as the window server reports
+them, so `coords`' display at origin 0.5 became 0.
+
+## Text arguments
+
+`key` and `hold_key` take their `text`, `open_application` its `app`, and
+`write_clipboard` its `text` as any JSON value, as Python did. A string is
+used as it is, NUL characters included. Any other value is spelled out as
+Python's `unicode()` spelled it, and both the reply and the backend get that
+text: `5`, `1.5`, `1e+16`, `True`, `None`, `[1, u'\xe9']`, `{u'k': u'v'}`.
+`write_clipboard` with `null` empties the clipboard, as Python's
+`setString_forType_(None, ...)` did. `type` takes a string, or a list or
+object, whose item count is the count in `Typed N grapheme(s).`; a list types
+its leading one-character strings. The rule is in `src/core/args.h`
+(`arg_text`) and `src/core/tools.c` (`t_type`); `simple-tools` and
+`client-text` record it.
 
 `runner --self-test-mentions` and `drive.py --self-test-match` check this
 rule on built-in cases. `drive.py --match EXPECTED GOT` applies it to a
@@ -86,18 +140,19 @@ above.
 | Process name and Dock identity | `handshake` | Not observable through the protocol. Python runs as `Python` with a prohibited activation policy; the native engine has its own name. |
 | Timing jitter | `idle`, `idle-env`, `eof-unhide`, `host-guard`, `batch`, `simple-host`, `fatal-idle-unhide`, `batch-edges`, `framing` | Recordings use a virtual clock, so sleeps (0.15 s recomposite, 0.2 s batch pacing) and idle unhides land exactly. Real runs may drift by scheduling and by up to a second of select() timeout. |
 | `/tmp/cu-mavericks-XXXXXX.jpg` names | `tools-basic` | The fake returns `/tmp/cu-mavericks-FAKE.jpg`. Real names have random characters from mkstemps' alphabet, which differs from Python's `tempfile`. |
-| Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks) | `handshake`, `malformed`, `unicode`, `simple-tools`, `simple-host`, `batch-edges`, all `fatal-*` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name kills the process (`unicode`), and the native engine must match that. |
-| Unicode lowercasing | `displays`, `unicode`, `coords` | `switch_display` lowercases ASCII, Latin-1 and U+0130 (which Python 2.7 lowers to `i`) and leaves other characters alone, where Python 2.7 uses its Unicode 5.2 tables. Only names on which both agree are recorded. |
+| Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks) | `handshake`, `malformed`, `unicode`, `simple-tools`, `simple-host`, `batch-edges`, `fatal-idle-unhide`, `float-bytes`, `method-nonascii`, `nonobject`, `params-null`, `tools-list-nonascii-app`, `tools-list-rawbyte-app` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name killed the process (`unicode`). The engine fixes that (see the defects below). |
+| Unicode lowercasing | `displays`, `unicode`, `coords` | `switch_display` lowercases ASCII and U+0130 (which Python 2.7 lowers to `i`), the only characters whose lowering can make a match with a display name, and leaves other characters alone, where Python 2.7 uses its Unicode 5.2 tables. Only names on which both agree are recorded. |
 | `apps` given as a JSON object | `tools-basic`, `unicode` | Not recorded. Python lists the keys in its dict iteration order. |
 | A JSON object with more than one key, shown in text or iterated: a `method` in `method not found: {...}`, an `app` in `Opened "{...}"`, or an object iterated as `apps` or as `list_running_applications`' result | none | Not recorded. Python shows and iterates a dict in hash order; the native engine uses the order the keys arrived in. One-key objects are recorded (`simple-tools`). |
 | String or other non-number elements inside `coordinate` and `region` | `malformed`, `displays`, `coords` | Where they convert, they are recorded: before any screenshot, `["12", "13"]` clicks at 12, 13 (`coords`). Once a screenshot scales coordinates, `coordinate` gives an isError `TypeError` result whose text may differ, and is not recorded. `region` only ever gives its fixed validation messages; booleans in `region` count as numbers and are recorded. |
 | Unicode lowercasing in the Mac backend | none (`tests/backend/logic-expected.json` records only cases where both agree) | `key`, `hold_key`, the click `text` modifiers and `open_application`'s frontmost check lowercase with NSString's `lowercaseString`, where Python 2.7 uses its Unicode 5.2 tables. They differ for a few characters, such as U+0130, which NSString lowers to two units. Stripping is exact: `src/mac/cu_actions.m` uses Python 2.7's whitespace set. |
 | A huge `key` repeat | none (`tests/backend/logic-expected.json` records the repeats that fail before allocating) | Python's `range(max(1, int(repeat)))` builds a list first. Past 2**63 it raises `OverflowError: range() result has too many items`, and the server passes every such long as 2**63-1, so that value raises it too, although Python gives 2**63-1 itself a `MemoryError`. Past 2**60 items `PyList_New` raises `MemoryError` before allocating. Below that Python tries to build the list, at about 32 bytes an item (an 8-byte pointer and a 24-byte int object). The native engine raises the same `MemoryError` as soon as that would exceed physical memory (`hw.memsize` / 32 items), because Python could not finish building it. Smaller repeats loop, as Python does, and SIGTERM still ends the loop. |
 | A `scroll_amount` beyond int64 | none (`tests/backend/logic-expected.json` records the int64 cases) | `scroll_directional` passes its deltas through PyObjC's int32 conversion, whose `ValueError` names the Python type: `got 'int' of wrong magnitude` for an int, `got 'long'` for a long, and so for `down` or `right` with -2**63, whose negation is a long. The native engine reproduces every int64 amount exactly. A long beyond int64 reaches the backend clamped to 2**63-1 or -2**63, so its message says `'int'` (or, negated, `'long'`) where Python's says `'long'`. |
-| JSON nested more than 512 levels deep | none | The native parser (`JSON_MAX_DEPTH` in `src/json.c`) drops a request nested more than 512 levels as a parse error, where Python 2.7's `json.loads` answers requests up to about 990 levels, depending on its stack depth. Matching that limit exactly is not worth it. |
+| JSON nested more than 512 levels deep | none | The core (`src/core`, on yyjson) reads a request nested to any depth, and refuses an `apps` value of `request_access` nested more than 512 levels with a tool error. The engine built until Task 5 (`JSON_MAX_DEPTH` in `src/json.c`) drops a request nested more than 512 levels as a parse error. Python 2.7's `json.loads` answers requests up to about 990 levels, depending on its stack depth. Matching that limit exactly is not worth it. |
 | Start-up errors | none | When the log cannot be opened, or `CU_MAVERICKS_UNHIDE_IDLE` is not a float, Python's import dies with a traceback on stderr. The native engine writes one line instead, such as `computer-use-macosx: IOError: [Errno 2] No such file or directory: cannot open the log`. Both exit 1 before reading stdin. |
-| `open_application` with a list or object `app` | none | PyObjC raises `ValueError: NSInvalidArgumentException - -[OC_PythonArray isEqualToString:]: unrecognized selector sent to instance 0x...` (or `OC_PythonDictionary`). The native engine raises the same text, except that the address is the engine's own. |
-| Non-string `write_clipboard` text, and non-integer display ids | none | The native engine passes the JSON value as the Objective-C object PyObjC would make, and a display id through PyObjC's `unsigned int` rules, but neither was recorded against PyObjC on a desktop. |
+| Desktop effect of non-string text arguments | `simple-tools` | Recorded against the fake, Python succeeded; on a desktop its backend raised for most of them (`key` and `hold_key` call `.split` on the combo, `open_application` tests `"." in app`, `type_text` calls `ord()` on each item). The core sends the spelled text instead (see "Text arguments"): `key` with `5` presses 5, and `open_application` with `[1, "é"]` tries to open an app of that name. `type` with a list types the leading items that are each one character of the Basic Multilingual Plane, where Python typed the same items and then raised on the next one; with an object it types nothing, where Python raised `KeyError`. |
+| `open_application` with a list or object `app`, in the engine built until Task 5 | none | PyObjC raises `ValueError: NSInvalidArgumentException - -[OC_PythonArray isEqualToString:]: unrecognized selector sent to instance 0x...` (or `OC_PythonDictionary`). The native engine raises the same text, except that the address is the engine's own. |
+| Non-string `write_clipboard` text, and non-integer display ids, in the engine built until Task 5 | none | The native engine passes the JSON value as the Objective-C object PyObjC would make, and a display id through PyObjC's `unsigned int` rules, but neither was recorded against PyObjC on a desktop. |
 
 Each scenario's `exemptions` field repeats the rows that touch it.
 
@@ -114,13 +169,25 @@ Each scenario's `exemptions` field repeats the rows that touch it.
 - Exit codes are compared exactly.
 - The `["idle", {"seconds": N}]` markers and the U+DC80–U+DCFF raw-byte input
   encoding are part of the format. The same encoding spells `listdir` names
-  that are not UTF-8 (`listdir-rawbytes`, `fatal-tools-list-rawbyte-app`),
-  and the engine's `sys_listdir` decodes real names that way.
+  that are not UTF-8 (`listdir-rawbytes`, `tools-list-rawbyte-app`). The
+  fake's `sys_listdir` turns them back into the raw bytes, as the real one
+  returns a name.
+- The runner reads each lone surrogate in a scenario or expected file as its
+  3-byte form, and sends an input line as `record.py` does: U+DC80–U+DCFF as
+  raw bytes, and each other UTF-16 unit as UTF-8 on its own.
+- Until Task 4, a scenario runs only up to its first `{"idle": N}` or its
+  first call of `screenshot`, `zoom`, a click, `scroll`, `left_click_drag`,
+  `mouse_move`, `cursor_position` or `computer_batch`. What it did up to there
+  must match the start of the recording, and it reports `SKIP (task 4)`. The
+  expected file's `"before_task4": {"stdout": N, "calls": M}` says how many
+  replies and calls the inputs before the cut give, and the run must give
+  exactly that many; the counts match a Python recording of those inputs.
 
 ## Live runs
 
-`tests/protocol-test.sh` also runs the engine's real stdin loop, clock and
-signal handling (`runner-live --live`) over the fake backend, on a pipe:
+Until Task 4 puts the stdin loop on the core, these checks are skipped
+(`SKIP (task 4)`). `tests/protocol-test.sh` runs the engine's real stdin
+loop, clock and signal handling over the fake backend, on a pipe:
 
 - `framing` is sent in several write patterns: two messages in one write, a
   CRLF message split across two writes 50 ms apart, whitespace-only and
@@ -186,18 +253,22 @@ the `displays` and `coords` scenarios.
 
 ## Defects fixed in this plan
 
-Three defects of the Python engine are reproduced in the recordings, and are
-fixed by the idiomatic-engine plan. Each fix changes its recording in a
-commit that says why:
+Three defects of the Python engine are reproduced in the recordings. The
+core fixes them, and their expected files hold the fix, with Python's
+recording under `recorded`:
 
 - A non-ASCII or raw-byte `.app` name kills `tools/list`
-  (`fatal-tools-list-nonascii-app`, `fatal-tools-list-rawbyte-app`).
-- A non-ASCII unknown tool name exits the server with status 1 (`unicode`).
+  (`tools-list-nonascii-app`, `tools-list-rawbyte-app`). The core lists the
+  name as UTF-8, each byte that is not UTF-8 as U+FFFD, and `open_application`
+  passes the UTF-8 name to the backend unchanged.
+- A non-ASCII unknown tool name exits the server with status 1 (`unicode`,
+  `client-text`). The core answers `unknown tool: tÿpe`, with the whole
+  name however long.
 - `float()` of text with characters in U+0080..U+00FF, such as a `hold_key`
   duration of `"é"`, gives a message holding those characters as raw bytes,
-  which kills the server when the request id is a string
-  (`fatal-float-bytes`), or reaches the client as invalid UTF-8
-  (`simple-tools`, `batch-edges`).
+  which kills the server when the request id is a string (`float-bytes`), or
+  reaches the client as invalid UTF-8 (`simple-tools`, `batch-edges`). The
+  core's message quotes the value as JSON.
 
 ## Recording format
 

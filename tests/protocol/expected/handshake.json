@@ -16,5 +16,6 @@
 "calls": [
 ["cursor_position", {}]
 ],
-"exit": 0
+"exit": 0,
+"before_task4": {"calls": 0, "stdout": 11}
 }
