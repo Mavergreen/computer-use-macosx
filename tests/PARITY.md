@@ -36,6 +36,8 @@ drifted, and ignores the annotations described below.
   consistent rule per argument type, rejecting with a clear error what that
   type can't represent.
 - Text handling: UTF-8 throughout, with no UTF-16 counts or offsets.
+- Replies carry raw UTF-8 where Python escaped non-ASCII as `\uXXXX`. The
+  JSON is equivalent.
 - The JSON nesting limit, key order inside objects, number formatting where
   JSON gives a choice, and the "(Not Responding)" state while idle.
 
@@ -270,7 +272,7 @@ fire where nothing can be hidden.
 `tests/desktop/drive.py` against a real 10.9 desktop, with TextEdit as the
 hosting terminal and Stickies as the target app, and diffs the normalized
 transcript against `tests/desktop/expected.json` (recorded from 20261202.1,
-with `mentions` on its two refusals, by `drive.py --match`).
+by `drive.py --match`, which accepts `mentions` as above; none is needed now, because the engine reproduces the host-focus refusal byte for byte).
 Recording twice gives identical transcripts. What varies on a real desktop is
 normalized or left out:
 

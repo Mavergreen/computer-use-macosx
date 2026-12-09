@@ -13,9 +13,9 @@ On December 2, 2026, the files served at https://mavericksforever.com/claude/com
 
 The package identifies itself as `computer-use-macosx` in the MCP initialize reply. The server’s hosting-terminal messages refer to the client session so the same messages apply to Claude Code and Codex.
 
-## Native translation
+## Native engine
 
-The package no longer ships the Python files. The native engine translates them as they stood at commit `3e2b22a1ee261fbf57bb52c52f81cffbdab0f22e`, the reference recorded in `tests/protocol/REFERENCE`: `src/server.c` translates `mcp_server.py` and `src/mac/cu_actions.m` translates `cu_actions.py`, function by function, and each translated function carries a `port:` comment naming the Python function it comes from. The Python files remain in this repository's history at that commit, where the protocol and backend recorders read them to check that the native engine still matches.
+The package no longer ships the Python files. The native engine is its own C and Objective-C design, derived from them but not a translation. It was checked against their behaviour as they stood at commit `3e2b22a1ee261fbf57bb52c52f81cffbdab0f22e`, the reference recorded in `tests/protocol/REFERENCE`. A client sees the same framing, tools, successful results, failure kinds and desktop effects, and `tests/PARITY.md` lists where the engine departs on purpose. The Python files remain in this repository's history at that commit, where the protocol and backend recorders read them to check that the native engine still matches.
 
 ## Third-party code
 
