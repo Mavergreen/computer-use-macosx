@@ -16,11 +16,12 @@ Anything not listed below must match the recordings.
 |---|---|---|
 | JPEG bytes | `tools-basic`, `host-guard`, `displays`, `batch` | The fake returns placeholder base64 (`SU1H`, `Wk9PTQ==`). On a real desktop, images are compared by dimensions and similarity, not bytes. |
 | Process name and Dock identity | `handshake` | Not observable through the protocol. Python runs as `Python` with a prohibited activation policy; the native engine has its own name. |
-| Timing jitter | `idle`, `idle-env`, `eof-unhide`, `host-guard`, `batch` | Recordings use a virtual clock, so sleeps (0.15 s recomposite, 0.2 s batch pacing) and idle unhides land exactly. Real runs may drift by scheduling and by up to a second of select() timeout. |
+| Timing jitter | `idle`, `idle-env`, `eof-unhide`, `host-guard`, `batch`, `simple-host`, `fatal-idle-unhide` | Recordings use a virtual clock, so sleeps (0.15 s recomposite, 0.2 s batch pacing) and idle unhides land exactly. Real runs may drift by scheduling and by up to a second of select() timeout. |
 | `/tmp/cu-mavericks-XXXXXX.jpg` names | `tools-basic` | The fake returns `/tmp/cu-mavericks-FAKE.jpg`. Real names have random characters from mkstemps' alphabet, which differs from Python's `tempfile`. |
-| Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks) | `handshake`, `malformed`, `unicode`, all `fatal-*` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name kills the process (`unicode`), and the native engine must match that. |
+| Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks) | `handshake`, `malformed`, `unicode`, `simple-tools`, `simple-host`, all `fatal-*` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name kills the process (`unicode`), and the native engine must match that. |
 | Unicode lowercasing | `displays`, `unicode` | `switch_display` lowercases through `NSString` rather than Python 2.7's Unicode 5.2 tables. Only names on which both agree are recorded. |
 | `apps` given as a JSON object | `tools-basic`, `unicode` | Not recorded. Python lists the keys in its dict iteration order. |
+| A JSON object with more than one key, shown in text or iterated: a `method` in `method not found: {...}`, an `app` in `Opened "{...}"`, or an object iterated as `apps` or as `list_running_applications`' result | none | Not recorded. Python shows and iterates a dict in hash order; the native engine uses the order the keys arrived in. One-key objects are recorded (`simple-tools`). |
 | String or other non-number elements inside `coordinate` and `region` | `malformed`, `displays` | Not recorded. `coordinate` gives an isError `TypeError` or `ValueError` result whose text may differ. `region` only ever gives its fixed validation messages; booleans in `region` count as numbers and are recorded. |
 
 Each scenario's `exemptions` field repeats the rows that touch it.
@@ -44,6 +45,18 @@ Each scenario's `exemptions` field repeats the rows that touch it.
 and the exit 1 on a non-ASCII unknown tool name (`unicode`) are reproduced
 deliberately, as exact parity. Their fixes are queued in
 `.superpowers/QUEUE.md` as improvements after parity ships.
+
+`fatal-float-bytes` is also reproduced deliberately, but its fix is not
+queued yet:
+- `float()` of text with characters in U+0080..U+00FF, such as a `hold_key`
+  duration of `"é"`, raises a `ValueError`. Its message holds those characters
+  as raw bytes.
+- If the request id contains a string, `send()` then raises
+  `UnicodeDecodeError`, and the server exits 1 (`fatal-float-bytes`).
+- Otherwise the reply carries the raw bytes, which may not be valid UTF-8.
+  `simple-tools` records a case where they are (`"Ã©"` gives `é`). The invalid
+  case cannot be recorded, because recordings are UTF-8, so the native engine
+  reproduces it by construction.
 
 ## Recording format
 

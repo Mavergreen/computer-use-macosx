@@ -1,0 +1,13 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":\"s\",\"method\":\"tools/call\",\"params\":{\"name\":\"hold_key\",\"arguments\":{\"text\":\"x\",\"duration\":\"\u00c3\u00a9\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}"
+],
+"exemptions": ["Log file: the free-form \"tool error\" and \"fatal\" lines and traceback are not recorded."]
+}
