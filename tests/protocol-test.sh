@@ -40,6 +40,28 @@ if ! "$tmp/unit"; then
 fi
 echo "PASS: JSON and Python-semantics unit tests ($cc)"
 
+# platform: 10.9 has no git, so the pinned yyjson comes as GitHub's tarball of its commit, cached
+. "$repo/build/msc.sh"
+yy_field() { sed -n "s/^$1=//p" "$repo/components/yyjson/version"; }
+YYJSON_SRC="${MAVERICKS_SOURCE_CACHE:-${TMPDIR:-/tmp}/cu-source-cache}/yyjson-$(yy_field DIGEST)"
+if ! sh "$SHIPYARD_SCRIPTS/fetch_pinned_source.sh" "$(yy_field REPO)" "$(yy_field DIGEST)" \
+    "$(yy_field SHA256)" "$YYJSON_SRC" >/dev/null 2>"$tmp/fetch.err"; then
+  echo "FAIL: cannot fetch the yyjson pinned in components/yyjson/version" >&2
+  cat "$tmp/fetch.err" >&2
+  exit 1
+fi
+export YYJSON_SRC
+if ! $cc $cflags -I"$YYJSON_SRC/src" -o "$tmp/yyjson_unit" \
+    "$repo/tests/protocol/yyjson_unit.c" "$YYJSON_SRC/src/yyjson.c"; then
+  echo "FAIL: yyjson unit test does not compile with $cc" >&2
+  exit 1
+fi
+if ! "$tmp/yyjson_unit"; then
+  echo "FAIL: yyjson unit test ($cc)" >&2
+  exit 1
+fi
+echo "PASS: yyjson unit test ($cc)"
+
 proto="$repo/tests/protocol"
 src="$repo/src"
 mkdir "$tmp/obj"

@@ -17,6 +17,8 @@ prefix="$work/archive/usr/local/mavergreen/$product"
 install -d "$prefix/bin" "$prefix/share/doc/$product"
 install -m 755 "$build/$product" "$prefix/bin/$product"
 install -m 644 "$repo/LICENSE" "$repo/PROVENANCE.md" "$prefix/share/doc/$product/"
+yyjson_digest="$(sed -n 's/^DIGEST=//p' "$repo/components/yyjson/version")"
+install -m 644 "$build/yyjson-$yyjson_digest/LICENSE" "$prefix/share/doc/$product/LICENSE-yyjson"
 mkdir -p "$(dirname "$out")"
 sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$work/archive" "$product" "$version" x86_64 "$archive"
 sh "$SHIPYARD_SCRIPTS/stage_pkg_from_archive.sh" --repo "$repo" \

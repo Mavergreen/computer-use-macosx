@@ -1,4 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>Mavergreen/shipyard"]
+  "extends": ["github>Mavergreen/shipyard"],
+  "gitIgnoredAuthors": [
+    "342268518+mavergreen-pins-bot[bot]@users.noreply.github.com"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "yyjson, fetched at configure time as GitHub's tarball of the pinned commit and compiled into the engine.",
+      "managerFilePatterns": [
+        "/^components/yyjson/version$/"
+      ],
+      "matchStrings": [
+        "REPO=(?<packageName>\\S+?)\\.git\\s+REF=(?<currentValue>\\S+)\\s+DIGEST=(?<currentDigest>[0-9a-f]{40})"
+      ],
+      "datasourceTemplate": "git-refs"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Renovate moves REF and DIGEST in components/yyjson/version but cannot write SHA256, the digest of GitHub's tarball of that commit; .github/workflows/pins-bot.yml writes SHA256 on the bump's branch, after checking that the tarball holds exactly the commit's tree.",
+      "matchPackageNames": [
+        "https://github.com/ibireme/yyjson"
+      ],
+      "prBodyNotes": [
+        "The pins bot commits the new tarball's SHA256 to components/yyjson/version on this branch; the build runs again on that commit."
+      ]
+    }
+  ]
 }

@@ -16,3 +16,7 @@ The package identifies itself as `computer-use-macosx` in the MCP initialize rep
 ## Native translation
 
 The package no longer ships the Python files. The native engine translates them as they stood at commit `3e2b22a1ee261fbf57bb52c52f81cffbdab0f22e`, the reference recorded in `tests/protocol/REFERENCE`: `src/server.c` translates `mcp_server.py` and `src/mac/cu_actions.m` translates `cu_actions.py`, function by function, and each translated function carries a `port:` comment naming the Python function it comes from. The Python files remain in this repository's history at that commit, where the protocol and backend recorders read them to check that the native engine still matches.
+
+## Third-party code
+
+The engine links yyjson, Yao Yuan’s MIT-licensed JSON library, pinned in `components/yyjson/version` and fetched at build time as GitHub’s tarball of the pinned commit. Nothing of it is vendored or patched. Its licence ships in the package as `share/doc/computer-use-macosx/LICENSE-yyjson`.
