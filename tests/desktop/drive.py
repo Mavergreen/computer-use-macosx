@@ -13,6 +13,9 @@ the real desktop, and write a normalized transcript.
                               by the rule below
     drive.py --self-test-match
                               check that rule on built-in cases
+    drive.py --self-test-ready
+                              check the readiness guard below on built-in
+                              cases, with faked readers
 
 A failure is compared by kind and the fault it names, not by its wording. In
 expected.json a step's reply may be an object instead of the reply:
@@ -22,7 +25,8 @@ equal REPLY except for the text of the failure, which must hold every mention
 to every text item of a result with isError true. For a result that is not an
 error, {"line": REPLY, "item_mentions": {"1": ["key"]}} judges only the listed
 content items. Ids, error codes, isError, the number and type of the content
-items and every other field still compare exactly.
+items and every other field still compare exactly. An annotated reply that
+equals REPLY exactly fails too: the annotation is not needed, so drop it.
 
 The transcript holds nothing that depends on the display's size. Image
 sizes are checked against the sizes computed from the live main display, as
@@ -39,6 +43,13 @@ clipboard's text is restored.
 With CU_PARITY_SHOTS=DIR, the first screenshot is saved as DIR/first.jpg,
 a `screencapture -x` taken right after it as DIR/screen.png, and each
 server's stderr as DIR/server-N.stderr.
+
+Before each step that posts keys or clicks, the app the scenario last
+opened or activated must be frontmost, and no modifier (Command, Option,
+Control, Shift) may be down. If not, within READY_WAIT seconds, the run stops
+before that step, tears down, and fails with "desktop not ready: <frontmost
+bundle>, flags 0x...". A failed window placement is recorded and stops the
+run the same way. Either writes the transcript so far and exits 1.
 
 Every command it runs, with any processes it starts, is killed after
 CALL_TIMEOUT seconds, and the whole run fails after RUN_DEADLINE seconds.
@@ -73,6 +84,24 @@ PLACEHOLDER = re.compile(r"^@(cx|cy|px|py)([+-]\d+)?$")
 REPLY_TIMEOUT = 30
 CALL_TIMEOUT = 20
 RUN_DEADLINE = 300
+READY_WAIT = 3
+BUNDLES = {"TextEdit": "com.apple.TextEdit", "Stickies": "com.apple.Stickies"}
+INPUT_TOOLS = frozenset([
+    "key", "type", "hold_key", "computer_batch", "left_click", "right_click",
+    "middle_click", "double_click", "triple_click", "left_click_drag",
+    "left_mouse_down", "left_mouse_up", "scroll"])
+# mouse_move only moves the pointer; it delivers no click or keystroke, so the
+# host-focus refusal does not apply to it.
+NON_INPUT_TOOLS = frozenset([
+    "request_access", "screenshot", "zoom", "mouse_move", "open_application",
+    "switch_display", "list_granted_applications", "read_clipboard",
+    "write_clipboard", "wait", "cursor_position"])
+TOOLS_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "core", "tools.c")
+MODIFIER_MASK = 0x20000 | 0x40000 | 0x80000 | 0x100000
+
+
+class NotReady(Exception):
+    """The desktop is not in a state the scenario may post input to."""
 
 
 class Interrupted(Exception):
@@ -219,6 +248,49 @@ def owners_at(x, y):
     return [w[0] for w in windows() if w[1] <= x < w[1] + w[3] and w[2] <= y < w[2] + w[4]]
 
 
+def frontmost_bundle():
+    return osa('tell application "System Events" to get bundle identifier of '
+               'first process whose frontmost is true')
+
+
+def modifier_flags():
+    import Quartz
+    return int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState))
+
+
+def desktop_ready(target, front=None, flags=None, wait=READY_WAIT, sleep=None):
+    """Raise NotReady unless the bundle TARGET is frontmost and no modifier
+    is down, polling for up to WAIT seconds. The readers default to the
+    live desktop."""
+    front = front or frontmost_bundle
+    flags = flags or modifier_flags
+    sleep = sleep or pause
+    deadline = time.time() + wait
+    while True:
+        got_front, got_flags = front(), flags()
+        if got_front == target and not got_flags & MODIFIER_MASK:
+            return
+        if time.time() >= deadline:
+            raise NotReady("desktop not ready: {0}, flags {1:#x} (want {2} in front, "
+                           "no modifier down)".format(got_front or "nothing", got_flags, target))
+        sleep(0.2)
+
+
+def unclassified_tools(scenario):
+    """The tool names the scenario calls that are neither INPUT_TOOLS nor
+    NON_INPUT_TOOLS, so the readiness guard would not know whether to check
+    before them."""
+    known = INPUT_TOOLS | NON_INPUT_TOOLS
+    return sorted(set(step[1] for part in scenario["runs"] for step in part["steps"]
+                      if step[0] == "call" and step[1] not in known))
+
+
+def engine_tools(path=TOOLS_C):
+    """The tool names the engine registers, read from src/core/tools.c."""
+    with open(path) as f:
+        return set(re.findall(r'^    \{"([a-z_]+)", t_', f.read(), re.M))
+
+
 def frontmost():
     return osa('tell application "System Events" to get name of first process whose frontmost is true')
 
@@ -230,11 +302,11 @@ def activate(name):
         pause(0.2)
 
 
-def place_host_over_stickies(geo):
+def place_host_over_stickies(geo, found=None):
     """Put TextEdit's window over a Stickies note that is not Stickies' front
     window, and aim geo.point at the note's centre. Returns whether it found
-    such a note."""
-    notes = [w for w in windows() if w[0] == u"Stickies"]
+    such a note. FOUND defaults to the live windows()."""
+    notes = [w for w in (windows() if found is None else found) if w[0] == u"Stickies"]
     if len(notes) < 2:
         return False
     front = notes[0]
@@ -421,9 +493,19 @@ class Server(object):
             self.child.wait()
 
 
-def run(executable, scenario, work, shots):
+def placed_step(geo, record, found=None):
+    """Place TextEdit over a Stickies note and record whether it worked;
+    raise NotReady if it did not, since the clicks that follow need the
+    point."""
+    placed = place_host_over_stickies(geo, found)
+    record("TextEdit placed over a Stickies note", placed)
+    if not placed:
+        raise NotReady("desktop not ready: no Stickies note clear of Stickies' "
+                       "front window to place TextEdit over")
+
+
+def run(executable, scenario, work, shots, transcript):
     norm = Normalizer(work)
-    transcript = []
     tmpjpegs = []
 
     def record(label, value):
@@ -435,6 +517,7 @@ def run(executable, scenario, work, shots):
     servers = []
     geo = Geometry()
     moved_to = None
+    target = None
     try:
         call(["open", "-g", "-a", "TextEdit", "--args",
               "-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO",
@@ -451,6 +534,10 @@ def run(executable, scenario, work, shots):
                 kind = step[0]
                 print("drive.py:", json.dumps(step)[:80], file=sys.stderr)
                 if kind == "call":
+                    if step[1] == "open_application":
+                        target = BUNDLES.get(step[2].get("app"), step[2].get("app"))
+                    elif step[1] in INPUT_TOOLS:
+                        desktop_ready(target)
                     args = geo.resolve(step[2])
                     got = server.request("tools/call", {"name": step[1], "arguments": args})
                     images_before = len(norm.images)
@@ -479,13 +566,14 @@ def run(executable, scenario, work, shots):
                         call(["screencapture", "-x", "-t", "png",
                               os.path.join(shots, "screen.png")])
                 elif kind == "place_host_over_stickies":
-                    record("TextEdit placed over a Stickies note", place_host_over_stickies(geo))
+                    placed_step(geo, record)
                 elif kind == "owners_at_point":
                     sx, sy = geo.to_screen(*geo.from_screen(*geo.point))
                     record("windows at the click point, front to back",
                            owners_at(sx, sy)[:2])
                 elif kind == "activate":
                     activate(step[1])
+                    target = BUNDLES.get(step[1], step[1])
                     record("frontmost after activating " + step[1], frontmost())
                 elif kind == "pause":
                     pause(step[1])
@@ -511,7 +599,6 @@ def run(executable, scenario, work, shots):
         for path in tmpjpegs:
             if os.path.isfile(path):
                 os.unlink(path)
-    return transcript
 
 
 def _is_str(v):
@@ -539,6 +626,10 @@ def match_reply(got, want, entry):
     item_mentions = entry.get("item_mentions")
     got = json.loads(json.dumps(got))
     want = json.loads(json.dumps(want))
+    if got == want:
+        print("drive.py: annotation not needed: the reply matches the recorded line exactly",
+              file=sys.stderr)
+        return False
     judged = []
 
     def judge(holder, key, needed):
@@ -636,7 +727,9 @@ def self_test_match():
     batch_entry = {"line": batch, "item_mentions": {"0": ["key", "text"]}}
     rpc_entry = {"line": rpc("method not found: x/y"), "mentions": ["x/y"]}
     cases = [
-        ("identical reply", failed, entry, True),
+        ("an identical reply: the annotation is not needed", failed, entry, False),
+        ("an identical batch: the annotation is not needed", batch, batch_entry, False),
+        ("an identical error: the annotation is not needed", rpc("method not found: x/y"), rpc_entry, False),
         ("reworded text holding the mentions", res("key: text is missing", extra=image), entry, True),
         ("text lacking a mention", res("key is missing", extra=image), entry, False),
         ("mentions are case-sensitive", res("Key: Text is missing", extra=image), entry, False),
@@ -669,11 +762,99 @@ def self_test_match():
     if match_reply(same_other, multi["line"], multi):
         print("FAIL: an unlisted item differing", file=sys.stderr)
         bad += 1
+    if match_transcripts([["a", entry]], [["a", failed]]) == []:
+        print("FAIL: an unneeded annotation in a transcript", file=sys.stderr)
+        bad += 1
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "expected.json")) as f:
+        recorded = json.load(f)
+    own = [[label, value["line"] if (isinstance(value, dict) and "line" in value and
+                                      ("mentions" in value or "item_mentions" in value))
+            else value] for label, value in recorded]
+    own_problems = match_transcripts(recorded, own)
+    if own_problems:
+        print("FAIL: expected.json does not match its own recorded lines: "
+              + "; ".join(own_problems), file=sys.stderr)
+        bad += 1
     exact = [["a", {"x": 1}]]
     if match_transcripts(exact, [["a", {"x": 2}]]) == []:
         print("FAIL: an unannotated value differing", file=sys.stderr)
         bad += 1
-    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 3))
+    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 5))
+    return 1 if bad else 0
+
+
+def self_test_ready():
+    """The readiness guard and the placement abort, with faked readers."""
+    def fixed(v):
+        return lambda: v
+
+    def seq(*values):
+        values = list(values)
+        return lambda: values.pop(0) if len(values) > 1 else values[0]
+
+    def ready(target, front, flags, wait=0):
+        try:
+            desktop_ready(target, front, flags, wait=wait, sleep=lambda _s: None)
+            return None
+        except NotReady as e:
+            return str(e)
+
+    te, iterm = "com.apple.TextEdit", "com.googlecode.iterm2"
+    bad = 0
+    cases = [
+        ("the target in front, no modifier", ready(te, fixed(te), fixed(0x100)), None),
+        ("a non-modifier flag only", ready(te, fixed(te), fixed(0x20000000)), None),
+        ("another app in front", ready(te, fixed(iterm), fixed(0)),
+         "desktop not ready: com.googlecode.iterm2, flags 0x0"),
+        ("Command stuck", ready(te, fixed(te), fixed(0x20100000)),
+         "desktop not ready: com.apple.TextEdit, flags 0x20100000"),
+        ("Shift down", ready(te, fixed(te), fixed(0x20000)), "desktop not ready"),
+        ("Option down", ready(te, fixed(te), fixed(0x80000)), "desktop not ready"),
+        ("Control down", ready(te, fixed(te), fixed(0x40000)), "desktop not ready"),
+        ("nothing in front", ready(te, fixed(""), fixed(0)), "desktop not ready: nothing"),
+        ("the target comes to the front in time",
+         ready(te, seq(iterm, iterm, te), fixed(0), wait=60), None),
+    ]
+    for name, got, want in cases:
+        ok = got is None if want is None else (got is not None and got.startswith(want))
+        if not ok:
+            print("FAIL: {0}: {1!r}".format(name, got), file=sys.stderr)
+            bad += 1
+    geo = Geometry.__new__(Geometry)
+    recorded = []
+    overlapping = [(u"Stickies", 143, 524, 350, 259), (u"Stickies", 22, 462, 362, 258),
+                   (u"TextEdit", 498, 92, 565, 483)]
+    try:
+        placed_step(geo, lambda label, v: recorded.append([label, v]), overlapping)
+        print("FAIL: a failed placement did not stop the run", file=sys.stderr)
+        bad += 1
+    except NotReady as e:
+        if recorded != [["TextEdit placed over a Stickies note", False]] or geo.point is not None \
+                or not str(e).startswith("desktop not ready"):
+            print("FAIL: a failed placement: {0!r}, {1}".format(recorded, e), file=sys.stderr)
+            bad += 1
+    if INPUT_TOOLS & NON_INPUT_TOOLS:
+        print("FAIL: tools classified both ways: " + ", ".join(sorted(INPUT_TOOLS & NON_INPUT_TOOLS)),
+              file=sys.stderr)
+        bad += 1
+    if unclassified_tools({"runs": [{"steps": [["call", "new_input_tool", {}], ["call", "wait", {}]]}]}) \
+            != ["new_input_tool"]:
+        print("FAIL: an unclassified tool in a scenario is not reported", file=sys.stderr)
+        bad += 1
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "scenario.json")) as f:
+        if unclassified_tools(json.load(f)):
+            print("FAIL: scenario.json calls an unclassified tool", file=sys.stderr)
+            bad += 1
+    engine = engine_tools()
+    if len(engine) < 20 or engine != INPUT_TOOLS | NON_INPUT_TOOLS:
+        print("FAIL: drive.py's tool classes differ from src/core/tools.c: unclassified {0}, "
+              "unknown {1}".format(sorted(engine - INPUT_TOOLS - NON_INPUT_TOOLS),
+                                   sorted((INPUT_TOOLS | NON_INPUT_TOOLS) - engine)), file=sys.stderr)
+        bad += 1
+    print("{0}: drive.py readiness self-test ({1} cases)".format(
+        "FAIL" if bad else "PASS", len(cases) + 5))
     return 1 if bad else 0
 
 
@@ -755,14 +936,22 @@ def drive(argv):
         return match(argv[2], argv[3])
     if len(argv) == 2 and argv[1] == "--self-test-match":
         return self_test_match()
+    if len(argv) == 2 and argv[1] == "--self-test-ready":
+        return self_test_ready()
     if len(argv) != 3:
         sys.exit("usage: drive.py SERVER OUT | drive.py --compare JPEG PNG"
-                 " | drive.py --match EXPECTED GOT | drive.py --self-test-match")
+                 " | drive.py --match EXPECTED GOT | drive.py --self-test-match"
+                 " | drive.py --self-test-ready")
     executable = os.path.abspath(argv[1])
     out = os.path.abspath(argv[2])
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "scenario.json")) as f:
         scenario = json.load(f)
+    unknown = unclassified_tools(scenario)
+    if unknown:
+        print("FAIL: the scenario calls tools drive.py has not classified as input or not: "
+              + ", ".join(unknown), file=sys.stderr)
+        return 1
     for app in ("TextEdit", "Stickies"):
         if running(app):
             print("drive.py: {0} is running; quit it first".format(app), file=sys.stderr)
@@ -772,11 +961,16 @@ def drive(argv):
     clipboard = call(["pbpaste"], env=utf8)[1]
     stickies_backup = None
     work = tempfile.mkdtemp(prefix="cu-desktop-parity.")
+    transcript = []
+    not_ready = None
     try:
         if os.path.exists(STICKIES_DB):
             stickies_backup = os.path.join(work, "StickiesDatabase")
             shutil.copy2(STICKIES_DB, stickies_backup)
-        transcript = run(executable, scenario, work, shots)
+        try:
+            run(executable, scenario, work, shots, transcript)
+        except NotReady as e:
+            not_ready = e
     finally:
         tearing_down()
         quit_app("Stickies")
@@ -793,6 +987,9 @@ def drive(argv):
         text = text.encode("utf-8")
     with open(out, "wb") as f:
         f.write(text + b"\n")
+    if not_ready:
+        print("FAIL: " + str(not_ready), file=sys.stderr)
+        return 1
     return 0
 
 

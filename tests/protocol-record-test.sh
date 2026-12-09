@@ -5,6 +5,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 py=/usr/bin/python2.7
 [ -x "$py" ] || { echo "SKIP: $py is not available" >&2; exit 77; }
 "$py" "$repo/tests/desktop/drive.py" --self-test-match || { echo "FAIL: drive.py's mentions comparator self-test" >&2; exit 1; }
+"$py" "$repo/tests/desktop/drive.py" --self-test-ready || { echo "FAIL: drive.py's readiness guard self-test" >&2; exit 1; }
 sha="$(cat "$repo/tests/protocol/REFERENCE")"
 if ! git -C "$repo" cat-file -e "$sha:src/mcp_server.py" 2>/dev/null; then
   echo "SKIP: reference commit $sha is unreachable (shallow checkout?)" >&2

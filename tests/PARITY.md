@@ -174,8 +174,9 @@ its leading one-character strings. The rule is in `src/core/args.h`
 
 `runner --self-test-mentions` and `drive.py --self-test-match` check this
 rule on built-in cases. `drive.py --match EXPECTED GOT` applies it to a
-desktop transcript. A transcript written by `drive.py` has no annotations, so
-a re-recorded `expected.json` needs them put back.
+desktop transcript, and fails it, as the runner does, where an annotated
+reply equals its recorded line exactly. A transcript written by `drive.py`
+has no annotations, so a re-recorded `expected.json` needs them put back.
 
 ## Known exemptions
 
@@ -287,6 +288,13 @@ normalized or left out:
 3.0s`: `NSWorkspace activeApplication` returns nil in a process that is not an
 application, as both engines are, so neither ever confirms. The guard still
 sees TextEdit in front, through `frontmostApplication`.
+
+Before each step that posts keys or clicks, `drive.py` requires the app the
+scenario last opened or activated to be frontmost, and no Command, Option,
+Control or Shift to be down. Otherwise it stops before the step, tears down
+and fails with `desktop not ready: <frontmost bundle>, flags 0x...`, so input
+never lands in some other app. A failed window placement stops the run the
+same way. `drive.py --self-test-ready` checks both with faked readers.
 
 The test needs an Aqua session (`launchctl managername`), and skips when
 TextEdit or Stickies is already running. It is the only test that touches the
