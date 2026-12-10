@@ -1,6 +1,6 @@
 # `computer-use` for Mavericks
 
-Wowfunhappy's `computer-use` MCP server for Mac OS X 10.9.5.
+`computer-use` MCP server for Mac OS X 10.9 Mavericks.
 
 ## How to use
 
