@@ -49,9 +49,10 @@ SHIFT = 0x20000
 # device-independent modifiers and the device bit of each modifier key. The
 # others are not a key's: CoreGraphics puts 0x20000000 on every keyboard
 # event, and 0x100 is the mouse's non-coalescing state.
-KEYBOARD_FLAGS = 0x01ff20ff
-# The modifier keys' keycodes: right Command 54 to Fn 63, Caps Lock among them.
-MODIFIER_KEYS = range(54, 64)
+# Caps Lock (0x10000) is a lock, not a held key, so it is left out.
+KEYBOARD_FLAGS = 0x01fe20ff
+# The modifier keys' keycodes, right Command 54 to Fn 63, less Caps Lock (57).
+MODIFIER_KEYS = [k for k in range(54, 64) if k != 57]
 CASES = ("hold", "sigterm", "chords")
 
 
