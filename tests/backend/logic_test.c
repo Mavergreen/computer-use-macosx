@@ -9,11 +9,18 @@
    - raise: the reference failed here, so the call must fail, with a
      message, in the engine's own words;
    - error: a rule of the engine's own; the call must fail, and its message
-     must contain each mention. */
+     must contain each mention.
+
+   It also checks the events that key, type, hold_key and a click build,
+   in order, with their types and flags. The backend is built with
+   CU_BACKEND_RECORD_EVENTS, which hands each event to
+   backend_record_event below in place of posting it. */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <ApplicationServices/ApplicationServices.h>
 
 #include "yyjson.h"
 
@@ -72,6 +79,177 @@ static void judge(const char *what, yyjson_val *input, yyjson_val *want, bool ok
                      yyjson_get_str(m));
             fail(what, input, why);
         }
+    }
+}
+
+/* ---- The events the backend builds ---- */
+
+#define MAX_EVENTS 32
+/* The modifier bits of an event's flags: device-independent 0x00ff0000,
+   device-dependent 0x20ff (IOLLEvent.h). */
+#define MODIFIER_BITS ((CGEventFlags)0x00ff20ff)
+#define CMD (kCGEventFlagMaskCommand | NX_DEVICELCMDKEYMASK)
+#define SHIFT (kCGEventFlagMaskShift | NX_DEVICELSHIFTKEYMASK)
+#define FC kCGEventFlagsChanged
+#define KD kCGEventKeyDown
+#define KU kCGEventKeyUp
+#define MD kCGEventLeftMouseDown
+#define MU kCGEventLeftMouseUp
+#define COUNT(a) (sizeof (a) / sizeof (a)[0])
+
+typedef struct {
+    CGEventType type;
+    int64_t code;       /* a keyboard event's keycode, or a mouse event's click state */
+    CGEventFlags held;  /* the flags' modifier bits */
+    UniChar unit;       /* a key event's first character, or 0 */
+} event;
+
+static event recorded[MAX_EVENTS];
+static CGEventFlags recorded_other[MAX_EVENTS];   /* the flags' other bits */
+static size_t n_recorded;
+
+static bool is_mouse(CGEventType type) { return type == MD || type == MU; }
+
+void backend_record_event(CGEventRef ev);
+void backend_record_event(CGEventRef ev)
+{
+    event *e;
+    CGEventFlags flags = CGEventGetFlags(ev);
+    UniChar units[4];
+    UniCharCount n = 0;
+    if (n_recorded == MAX_EVENTS) return;
+    e = &recorded[n_recorded];
+    e->type = CGEventGetType(ev);
+    e->held = flags & MODIFIER_BITS;
+    e->unit = 0;
+    recorded_other[n_recorded] = flags & ~MODIFIER_BITS;
+    if (is_mouse(e->type)) {
+        e->code = CGEventGetIntegerValueField(ev, kCGMouseEventClickState);
+    } else {
+        e->code = CGEventGetIntegerValueField(ev, kCGKeyboardEventKeycode);
+        CGEventKeyboardGetUnicodeString(ev, 4, &n, units);
+        if (n && e->type != FC) e->unit = units[0];
+    }
+    n_recorded++;
+}
+
+/* The flags CoreGraphics itself gives a new event from a private source:
+   a mouse event of that type, or else a keyboard event on keycode code
+   going down or up. The oracle for every bit the engine does not own. */
+static CGEventFlags cg_flags(CGEventType type, CGKeyCode code, bool down)
+{
+    CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStatePrivate);
+    CGEventRef ev = is_mouse(type) ? CGEventCreateMouseEvent(src, type, CGPointMake(10, 20), kCGMouseButtonLeft)
+                                   : CGEventCreateKeyboardEvent(src, code, down);
+    CGEventFlags f = CGEventGetFlags(ev);
+    CFRelease(ev);
+    CFRelease(src);
+    return f;
+}
+
+static void events_fail(const char *what, size_t i, const char *why)
+{
+    failures++;
+    fprintf(stderr, "backend-logic: %s, event %lu: %s\n", what, (unsigned long)i, why);
+}
+
+/* Whether the call succeeded and recorded exactly the events want: each
+   one's type, keycode or click state, modifier bits and character, with
+   the flags' other bits as CoreGraphics makes them. A modifier going down
+   with nothing else held, or the last going up, must carry exactly the
+   flags CoreGraphics gives that key's own event. */
+static void judge_events(const char *what, bool ok, const cu_error *err, const event *want, size_t n)
+{
+    size_t i;
+    char why[300];
+    checks++;
+    if (!ok) {
+        snprintf(why, sizeof why, "the call failed (\"%s\")", err->text);
+        events_fail(what, 0, why);
+    }
+    if (n_recorded != n) {
+        snprintf(why, sizeof why, "%lu events, where %lu are wanted", (unsigned long)n_recorded,
+                 (unsigned long)n);
+        events_fail(what, n_recorded, why);
+    }
+    for (i = 0; i < n && i < n_recorded; i++) {
+        const event *g = &recorded[i], *w = &want[i];
+        CGEventFlags other = cg_flags(w->type, 0, true) & ~MODIFIER_BITS;
+        if (g->type != w->type || g->code != w->code || g->held != w->held || g->unit != w->unit) {
+            snprintf(why, sizeof why,
+                     "type %d, %s %lld, modifier bits %#llx, character %#x; wanted %d, %lld, %#llx, %#x",
+                     (int)g->type, is_mouse(w->type) ? "click state" : "keycode", (long long)g->code,
+                     (unsigned long long)g->held, (unsigned)g->unit, (int)w->type, (long long)w->code,
+                     (unsigned long long)w->held, (unsigned)w->unit);
+            events_fail(what, i, why);
+        }
+        if (recorded_other[i] != other) {
+            snprintf(why, sizeof why, "flags outside the modifier bits %#llx, not CoreGraphics' own %#llx",
+                     (unsigned long long)recorded_other[i], (unsigned long long)other);
+            events_fail(what, i, why);
+        }
+        if (w->type == FC) {
+            CGEventFlags own = cg_flags(FC, (CGKeyCode)w->code, true);
+            CGEventFlags lone = w->held == 0 ? cg_flags(FC, (CGKeyCode)w->code, false)
+                                : w->held == (own & MODIFIER_BITS) ? own : 0;
+            if (lone && (recorded_other[i] | g->held) != lone) {
+                snprintf(why, sizeof why, "flags %#llx, where CoreGraphics' own event for keycode %lld has %#llx",
+                         (unsigned long long)(recorded_other[i] | g->held), (long long)w->code,
+                         (unsigned long long)lone);
+                events_fail(what, i, why);
+            }
+        }
+    }
+}
+
+/* key, type, hold_key and a click with Command: each modifier goes down
+   before the key or click, in the order Command, Option, Control, Shift,
+   Fn, the flags growing, and up after it in reverse, the flags shrinking;
+   the key or click carries the modifiers held, each with its left-hand
+   key's device bit. */
+static void check_events(void)
+{
+    static const event cmd_a[] = { { FC, 55, CMD, 0 }, { KD, 0, CMD, 0 }, { KU, 0, CMD, 0 }, { FC, 55, 0, 0 } };
+    static const event shift_a[] = { { FC, 56, SHIFT, 0 }, { KD, 0, SHIFT, 0 }, { KU, 0, SHIFT, 0 },
+                                     { FC, 56, 0, 0 } };
+    static const event shift_cmd_a[] = { { FC, 55, CMD, 0 }, { FC, 56, CMD | SHIFT, 0 }, { KD, 0, CMD | SHIFT, 0 },
+                                         { KU, 0, CMD | SHIFT, 0 }, { FC, 56, CMD, 0 }, { FC, 55, 0, 0 } };
+    static const event typed[] = { { KD, 0, 0, 'a' }, { KU, 0, 0, 'a' }, { FC, 56, SHIFT, 0 },
+                                   { KD, 0, SHIFT, 'A' }, { KU, 0, SHIFT, 'A' }, { FC, 56, 0, 0 } };
+    static const event hold_shift[] = { { FC, 56, SHIFT, 0 }, { FC, 56, 0, 0 } };
+    static const event cmd_shift[] = { { FC, 55, CMD, 0 }, { FC, 56, CMD | SHIFT, 0 }, { FC, 56, CMD, 0 },
+                                       { FC, 55, 0, 0 } };
+    static const event cmd_click[] = { { FC, 55, CMD, 0 }, { MD, 1, CMD, 0 }, { MU, 1, CMD, 0 },
+                                       { MD, 2, CMD, 0 }, { MU, 2, CMD, 0 }, { FC, 55, 0, 0 } };
+    static const struct {
+        const char *what;
+        enum { KEY, TYPE, HOLD, CLICK } call;
+        const char *text;
+        const event *want;
+        size_t n;
+    } cases[] = {
+        { "key cmd+a", KEY, "cmd+a", cmd_a, COUNT(cmd_a) },
+        { "key shift+a", KEY, "shift+a", shift_a, COUNT(shift_a) },
+        { "key shift+cmd+a", KEY, "shift+cmd+a", shift_cmd_a, COUNT(shift_cmd_a) },
+        { "type aA", TYPE, "aA", typed, COUNT(typed) },
+        { "hold_key shift", HOLD, "shift", hold_shift, COUNT(hold_shift) },
+        { "hold_key cmd+shift", HOLD, "cmd+shift", cmd_shift, COUNT(cmd_shift) },
+        { "key shift+shift", KEY, "shift+shift", hold_shift, COUNT(hold_shift) },
+        { "double click with cmd", CLICK, NULL, cmd_click, COUNT(cmd_click) },
+    };
+    size_t i;
+    for (i = 0; i < COUNT(cases); i++) {
+        cu_error err = { { 0 } };
+        const char *t = cases[i].text;
+        bool ok = false;
+        n_recorded = 0;
+        switch (cases[i].call) {
+        case KEY: ok = cu_key(t, strlen(t), 1, &err); break;
+        case TYPE: ok = cu_type_text(t, strlen(t), &err); break;
+        case HOLD: ok = cu_hold_key(t, strlen(t), 0.0, &err); break;
+        case CLICK: ok = cu_click(CU_BUTTON_LEFT, 2, 10, 20, kCGEventFlagMaskCommand, &err); break;
+        }
+        judge_events(cases[i].what, ok, &err, cases[i].want, cases[i].n);
     }
 }
 
@@ -239,6 +417,7 @@ int main(int argc, char **argv)
     check_char_to_key(yyjson_obj_get(want, "char_to_key"));
     check_scroll_amount(yyjson_obj_get(want, "scroll_amount"));
     check_repeat(yyjson_obj_get(want, "repeat"));
+    check_events();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

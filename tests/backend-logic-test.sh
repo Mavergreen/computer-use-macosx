@@ -43,14 +43,15 @@ if ! $cc -I"$yyjson/src" -c -o "$tmp/yyjson.o" "$yyjson/src/yyjson.c"; then
   echo "FAIL: yyjson does not compile with $cc" >&2
   exit 1
 fi
-if ! $cc -Wall -Werror -fno-objc-arc -I"$yyjson/src" -o "$tmp/logic" \
+# spec: 2026-12-09-idiomatic-engine flags-research.md section 4 (testing, pure): with CU_BACKEND_RECORD_EVENTS the backend records the events key, type, hold_key and a click build, in place of posting them
+if ! $cc -Wall -Werror -fno-objc-arc -DCU_BACKEND_RECORD_EVENTS -I"$yyjson/src" -o "$tmp/logic" \
     "$src/mac/backend.m" "$src/core/text.c" "$repo/tests/backend/logic_test.c" "$tmp/yyjson.o" \
     -framework AppKit -framework ApplicationServices -framework Foundation -lm; then
   echo "FAIL: the backend logic test does not compile with $cc" >&2
   exit 1
 fi
 if ! "$tmp/logic" "$repo/tests/backend/logic-expected.json"; then
-  echo "FAIL: the backend's keyboard and scroll rules differ from tests/backend/logic-expected.json ($cc)" >&2
+  echo "FAIL: the backend's keyboard and scroll rules differ from tests/backend/logic-expected.json, or its events from logic_test.c's ($cc)" >&2
   exit 1
 fi
-echo "PASS: parse_modifiers, the key combos, the character keys, the scroll amounts and key's repeat match tests/backend/logic-expected.json ($cc)"
+echo "PASS: parse_modifiers, the key combos, the character keys, the scroll amounts and key's repeat match tests/backend/logic-expected.json, and the events of key, type, hold_key and a click match logic_test.c's ($cc)"

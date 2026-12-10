@@ -534,12 +534,129 @@ bool cu_write_jpeg_to_disk(const char *base64, char **path, cu_error *err)
     }
 }
 
+/* ---- Events ----------------------------------------------------------------- */
+
+/* The one source of every event the backend makes: a private one, so that
+   no event takes on the system's state, such as a modifier the user holds
+   down or the mouse's non-coalescing bit (0x100). On 10.9 a private
+   source's mouse and scroll events differ from a NULL source's only in
+   that: location, click state, button, pressure and the scroll deltas are
+   the same. Created once, on first use, and kept for the process's life. */
+static CGEventSourceRef event_source(void)
+{
+    static CGEventSourceRef source;
+    if (!source) source = CGEventSourceCreate(kCGEventSourceStatePrivate);
+    return source;
+}
+
+#ifdef CU_BACKEND_RECORD_EVENTS
+/* tests/backend/logic_test.c builds the backend with this defined, and
+   records each event where it would be posted. */
+void backend_record_event(CGEventRef ev);
+static void post_event(CGEventRef ev) { backend_record_event(ev); }
+#else
+static void post_event(CGEventRef ev) { CGEventPost(kCGHIDEventTap, ev); }
+#endif
+
+/* The modifier bits of an event's flags that a keyboard owns: the
+   device-independent ones (0x00ff0000) and the device-dependent ones, a
+   bit for each physical modifier key (0x20ff). IOHIDFamily's
+   KEYBOARD_FLAGSMASK, less the stateless Caps Lock bit. */
+#define MODIFIER_BITS ((CGEventFlags)0x00ff20ff)
+
+/* An event's flags, with its modifier bits replaced by held: what the
+   event carries with those modifiers down. The other bits stay as
+   CoreGraphics made them, among them 0x20000000, which it puts on every
+   keyboard event. */
+static void set_held(CGEventRef ev, CGEventFlags held)
+{
+    CGEventSetFlags(ev, (CGEventGetFlags(ev) & ~MODIFIER_BITS) | held);
+}
+
+typedef struct { CGKeyCode code; CGEventFlags flag, device; } modifier_key;
+
+/* The modifier keys, each with its flag and its own device bit
+   (IOLLEvent.h). A chord presses the first five, the left-hand keys, in
+   this order: Command, Option, Control, Shift, Fn. Fn has no device bit. */
+#define CHORD_MODIFIERS 5
+static const modifier_key MODIFIER_KEYS[] = {
+    { 55, kCGEventFlagMaskCommand, NX_DEVICELCMDKEYMASK },
+    { 58, kCGEventFlagMaskAlternate, NX_DEVICELALTKEYMASK },
+    { 59, kCGEventFlagMaskControl, NX_DEVICELCTLKEYMASK },
+    { 56, kCGEventFlagMaskShift, NX_DEVICELSHIFTKEYMASK },
+    { 63, kCGEventFlagMaskSecondaryFn, 0 },
+    { 54, kCGEventFlagMaskCommand, NX_DEVICERCMDKEYMASK },
+    { 61, kCGEventFlagMaskAlternate, NX_DEVICERALTKEYMASK },
+    { 62, kCGEventFlagMaskControl, NX_DEVICERCTLKEYMASK },
+    { 60, kCGEventFlagMaskShift, NX_DEVICERSHIFTKEYMASK },
+};
+
+/* The modifier key with keycode code, or NULL for any other key. */
+static const modifier_key *modifier_key_of(CGKeyCode code)
+{
+    size_t i;
+    for (i = 0; i < sizeof MODIFIER_KEYS / sizeof MODIFIER_KEYS[0]; i++)
+        if (MODIFIER_KEYS[i].code == code) return &MODIFIER_KEYS[i];
+    return NULL;
+}
+
+/* The flags a chord's modifiers mods hold: each one's flag and its
+   left-hand key's device bit. */
+static CGEventFlags held_flags(uint64_t mods)
+{
+    CGEventFlags held = 0;
+    size_t i;
+    for (i = 0; i < CHORD_MODIFIERS; i++)
+        if (mods & MODIFIER_KEYS[i].flag) held |= MODIFIER_KEYS[i].flag | MODIFIER_KEYS[i].device;
+    return held;
+}
+
+/* One keyboard event, carrying the modifiers held and, when units is
+   given, the characters. On a modifier's keycode, CoreGraphics makes it a
+   flags-changed event, as a keyboard sends a modifier going down or up. */
+static void post_key(CGKeyCode code, bool down, CGEventFlags held, const UniChar *units, UniCharCount n)
+{
+    CGEventRef ev = CGEventCreateKeyboardEvent(event_source(), code, down);
+    if (!ev) return;
+    set_held(ev, held);
+    if (units) CGEventKeyboardSetUnicodeString(ev, n, units);
+    post_event(ev);
+    CFRelease(ev);
+}
+
+/* Presses a chord's modifiers mods, one key at a time, the flags growing
+   with each, as a keyboard does (CGEvent.h: "All keystrokes needed to
+   generate a character must be entered"). */
+static void modifiers_down(uint64_t mods)
+{
+    CGEventFlags held = 0;
+    size_t i;
+    for (i = 0; i < CHORD_MODIFIERS; i++) {
+        if (!(mods & MODIFIER_KEYS[i].flag)) continue;
+        held |= MODIFIER_KEYS[i].flag | MODIFIER_KEYS[i].device;
+        post_key(MODIFIER_KEYS[i].code, true, held, NULL, 0);
+    }
+}
+
+/* Releases what modifiers_down(mods) pressed, in reverse, the flags
+   shrinking with each, so that none stays down. */
+static void modifiers_up(uint64_t mods)
+{
+    CGEventFlags held = held_flags(mods);
+    size_t i = CHORD_MODIFIERS;
+    while (i-- > 0) {
+        if (!(mods & MODIFIER_KEYS[i].flag)) continue;
+        held &= ~(MODIFIER_KEYS[i].flag | MODIFIER_KEYS[i].device);
+        post_key(MODIFIER_KEYS[i].code, false, held, NULL, 0);
+    }
+}
+
 /* ---- Mouse ------------------------------------------------------------------ */
 
 /* Where the cursor is, in whole points. */
 static void cursor_point(double *x, double *y)
 {
-    CGEventRef ev = CGEventCreate(NULL);
+    CGEventRef ev = CGEventCreate(event_source());
     CGPoint p = CGEventGetLocation(ev);
     if (ev) CFRelease(ev);
     *x = (double)(int64_t)p.x;
@@ -555,71 +672,19 @@ bool cu_cursor_position(cu_point *out, cu_error *err)
     }
 }
 
-/* An event carrying modifier flags sets them in the system's flag state,
-   and nothing clears them: with no modifier key ever going up, the system
-   reports Command (say) as held after cmd+c, with nobody at the keyboard.
-   So after an event that carried modifiers, release each one as its own
-   key going up, the flags dropping with each, as a keyboard would. */
-static void release_modifiers(uint64_t mods)
-{
-    static const struct { uint64_t mask; CGKeyCode code; } keys[] = {
-        { kCGEventFlagMaskCommand, 55 },
-        { kCGEventFlagMaskAlternate, 58 },
-        { kCGEventFlagMaskControl, 59 },
-        { kCGEventFlagMaskShift, 56 },
-        { kCGEventFlagMaskSecondaryFn, 63 },
-    };
-    size_t i;
-    for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-        CGEventRef ev;
-        if (!(mods & keys[i].mask)) continue;
-        mods &= ~keys[i].mask;
-        ev = CGEventCreateKeyboardEvent(NULL, keys[i].code, false);
-        if (!ev) continue;
-        CGEventSetType(ev, kCGEventFlagsChanged);
-        CGEventSetFlags(ev, (CGEventFlags)mods);
-        CGEventPost(kCGHIDEventTap, ev);
-        CFRelease(ev);
-    }
-}
-
-/* The flag a modifier key's own keycode sets, or 0 for any other key. */
-static uint64_t modifier_key_flag(CGKeyCode code)
-{
-    switch (code) {
-    case 55: case 54: return kCGEventFlagMaskCommand;
-    case 56: case 60: return kCGEventFlagMaskShift;
-    case 58: case 61: return kCGEventFlagMaskAlternate;
-    case 59: case 62: return kCGEventFlagMaskControl;
-    case 63: return kCGEventFlagMaskSecondaryFn;
-    default: return 0;
-    }
-}
-
-/* A modifier key going down or up, as a keyboard sends it: a flags-changed
-   event whose flags say which modifiers are now held. A key-down event on a
-   modifier's keycode would leave the system reporting it not held. */
-static void post_modifier_key(CGKeyCode code, bool down, uint64_t mods)
-{
-    CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code, down);
-    if (!ev) return;
-    CGEventSetType(ev, kCGEventFlagsChanged);
-    CGEventSetFlags(ev, (CGEventFlags)(down ? mods | modifier_key_flag(code) : mods));
-    CGEventPost(kCGHIDEventTap, ev);
-    CFRelease(ev);
-}
-
+/* One mouse event, carrying the modifiers held. */
 static void post_mouse(CGEventType kind, double x, double y, CGMouseButton button, int64_t click_count,
-                       uint64_t flags)
+                       CGEventFlags held)
 {
-    CGEventRef ev = CGEventCreateMouseEvent(NULL, kind, CGPointMake(x, y), button);
+    CGEventRef ev = CGEventCreateMouseEvent(event_source(), kind, CGPointMake(x, y), button);
+    if (!ev) return;
     /* WebKit and many AppKit controls treat clickState=0 as "not really a
        click"; mouse-down/up always carry >= 1, moves don't carry the field. */
     if (kind != kCGEventMouseMoved)
         CGEventSetIntegerValueField(ev, kCGMouseEventClickState, click_count > 1 ? click_count : 1);
-    if (flags) CGEventSetFlags(ev, (CGEventFlags)flags);
-    CGEventPost(kCGHIDEventTap, ev);
-    if (ev) CFRelease(ev);
+    set_held(ev, held);
+    post_event(ev);
+    CFRelease(ev);
 }
 
 bool cu_mouse_move(double x, double y, cu_error *err)
@@ -632,12 +697,14 @@ bool cu_mouse_move(double x, double y, cu_error *err)
 }
 
 /* clicks down-up pairs, each carrying its click count, so that the second
-   and third make a double and a triple click. */
+   and third make a double and a triple click. Modifiers go down before
+   the first and up after the last. */
 bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, cu_error *err)
 {
     @autoreleasepool {
         CGEventType down = kCGEventLeftMouseDown, up = kCGEventLeftMouseUp;
         CGMouseButton btn = kCGMouseButtonLeft;
+        CGEventFlags held = held_flags(mods);
         int i;
         (void)err;
         if (button == CU_BUTTON_RIGHT) {
@@ -649,11 +716,12 @@ bool cu_click(cu_button button, int clicks, double x, double y, uint64_t mods, c
             up = kCGEventOtherMouseUp;
             btn = kCGMouseButtonCenter;
         }
+        modifiers_down(mods);
         for (i = 1; i < clicks + 1; i++) {
-            post_mouse(down, x, y, btn, i, mods);
-            post_mouse(up, x, y, btn, i, mods);
+            post_mouse(down, x, y, btn, i, held);
+            post_mouse(up, x, y, btn, i, held);
         }
-        if (mods) release_modifiers(mods);
+        modifiers_up(mods);
         return true;
     }
 }
@@ -739,9 +807,10 @@ bool cu_scroll(double x, double y, cu_scroll_dir dir, int64_t amount, cu_error *
         CGEventRef ev;
         if (!cu_mouse_move(x, y, err)) return false;
         if (!keys_scroll_deltas(dir, amount, &dy, &dx, err)) return false;
-        ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, dy, dx);
-        CGEventPost(kCGHIDEventTap, ev);
-        if (ev) CFRelease(ev);
+        ev = CGEventCreateScrollWheelEvent(event_source(), kCGScrollEventUnitLine, 2, dy, dx);
+        if (!ev) return true;
+        post_event(ev);
+        CFRelease(ev);
         return true;
     }
 }
@@ -996,39 +1065,31 @@ bool keys_repeat_count(int repeat, int *count, cu_error *err)
     return true;
 }
 
-/* One keyboard event of hold_key, with explicit flags. Always set them
-   (even 0): CGEventCreateKeyboardEvent with a NULL source inherits the
-   system's current modifier state. */
-static void post_key(CGKeyCode code, bool down, CGEventFlags mods)
+/* A chord's key going down: the modifiers mods go down first (less the
+   key's own, when it is a modifier key), then the key, carrying them and,
+   when it is a modifier key, its own flag and device bit. */
+static void chord_down(CGKeyCode code, uint64_t mods, const UniChar *units, UniCharCount n)
 {
-    CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code, down);
-    CGEventSetFlags(ev, mods);
-    CGEventPost(kCGHIDEventTap, ev);
-    if (ev) CFRelease(ev);
+    const modifier_key *k = modifier_key_of(code);
+    uint64_t others = k ? mods & ~k->flag : mods;
+    CGEventFlags held = held_flags(others);
+    modifiers_down(others);
+    post_key(code, true, k ? held | k->flag | k->device : held, units, n);
 }
 
-/* A down/up pair: create both events, set the flags on each, then the
-   characters on each (when units is given), then post down and up. */
-static void post_key_pair(CGKeyCode code, CGEventFlags mods, const UniChar *units, UniCharCount n)
+/* The chord_down(code, mods, ...) key going up, then its modifiers, so
+   that nothing it pressed stays down. */
+static void chord_up(CGKeyCode code, uint64_t mods, const UniChar *units, UniCharCount n)
 {
-    CGEventRef down = CGEventCreateKeyboardEvent(NULL, code, true);
-    CGEventRef up = CGEventCreateKeyboardEvent(NULL, code, false);
-    CGEventSetFlags(down, mods);
-    CGEventSetFlags(up, mods);
-    if (units) {
-        CGEventKeyboardSetUnicodeString(down, n, units);
-        CGEventKeyboardSetUnicodeString(up, n, units);
-    }
-    CGEventPost(kCGHIDEventTap, down);
-    CGEventPost(kCGHIDEventTap, up);
-    if (down) CFRelease(down);
-    if (up) CFRelease(up);
-    if (mods) release_modifiers(mods);
+    const modifier_key *k = modifier_key_of(code);
+    uint64_t others = k ? mods & ~k->flag : mods;
+    post_key(code, false, held_flags(others), units, n);
+    modifiers_up(others);
 }
 
 /* Each character as a key pair carrying it, 5 ms apart: on the key a US
-   layout types it with, or else on keycode 0, which the characters then
-   override. */
+   layout types it with, inside Shift going down and up when that takes
+   Shift, or else on keycode 0, which the characters then override. */
 static bool type_text(const char *text, size_t len, cu_error *err)
 {
     const double inter_delay = 0.005;
@@ -1051,7 +1112,8 @@ static bool type_text(const char *text, size_t len, cu_error *err)
                 mods = 0;
             }
         }
-        post_key_pair((CGKeyCode)keycode, (CGEventFlags)mods, units, n);
+        chord_down((CGKeyCode)keycode, mods, units, n);
+        chord_up((CGKeyCode)keycode, mods, units, n);
         sys_sleep(inter_delay);
         if (stopped(err)) return false;
     }
@@ -1083,12 +1145,9 @@ bool cu_key(const char *combo, size_t len, int repeat, cu_error *err)
                 ok = false;
             } else if (fallback) {
                 ok = type_text(fallback, fallback_len, err);
-            } else if (modifier_key_flag((CGKeyCode)code)) {
-                post_modifier_key((CGKeyCode)code, true, mods);
-                post_modifier_key((CGKeyCode)code, false, mods);
-                if (mods) release_modifiers(mods);
             } else {
-                post_key_pair((CGKeyCode)code, (CGEventFlags)mods, NULL, 0);
+                chord_down((CGKeyCode)code, mods, NULL, 0);
+                chord_up((CGKeyCode)code, mods, NULL, 0);
             }
         }
         free(fallback);
@@ -1096,8 +1155,8 @@ bool cu_key(const char *combo, size_t len, int repeat, cu_error *err)
     }
 }
 
-/* Down, a sleep, up. A stop signal cuts the sleep short; the key is
-   released all the same. */
+/* Down, a sleep, up. A stop signal cuts the sleep short; the key and its
+   modifiers are released all the same. */
 bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
 {
     @autoreleasepool {
@@ -1111,16 +1170,9 @@ bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err)
             free(fallback);
             return false;
         }
-        if (modifier_key_flag((CGKeyCode)code)) {
-            post_modifier_key((CGKeyCode)code, true, mods);
-            sys_sleep(seconds > 0.0 ? seconds : 0.0);
-            post_modifier_key((CGKeyCode)code, false, mods);
-        } else {
-            post_key((CGKeyCode)code, true, (CGEventFlags)mods);
-            sys_sleep(seconds > 0.0 ? seconds : 0.0);
-            post_key((CGKeyCode)code, false, (CGEventFlags)mods);
-        }
-        if (mods) release_modifiers(mods);
+        chord_down((CGKeyCode)code, mods, NULL, 0);
+        sys_sleep(seconds > 0.0 ? seconds : 0.0);
+        chord_up((CGKeyCode)code, mods, NULL, 0);
         return !stopped(err);
     }
 }

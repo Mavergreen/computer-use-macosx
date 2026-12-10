@@ -45,6 +45,13 @@ import drive  # noqa: E402
 TARGET = "com.apple.TextEdit"
 HOST = "com.apple.calculator"
 SHIFT = 0x20000
+# The flag bits a keyboard owns (IOHIDFamily's KEYBOARD_FLAGSMASK): the
+# device-independent modifiers and the device bit of each modifier key. The
+# others are not a key's: CoreGraphics puts 0x20000000 on every keyboard
+# event, and 0x100 is the mouse's non-coalescing state.
+KEYBOARD_FLAGS = 0x01ff20ff
+# The modifier keys' keycodes: right Command 54 to Fn 63, Caps Lock among them.
+MODIFIER_KEYS = range(54, 64)
 CASES = ("hold", "sigterm", "chords")
 
 
@@ -52,6 +59,13 @@ def flags():
     import Quartz
     return (int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState)),
             int(Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)))
+
+
+def keys_down():
+    """The modifier keycodes either state reads down."""
+    import Quartz
+    states = (Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGEventSourceStateHIDSystemState)
+    return [k for k in MODIFIER_KEYS if any(Quartz.CGEventSourceKeyState(s, k) for s in states)]
 
 
 class Case(object):
@@ -71,9 +85,14 @@ class Case(object):
             self.failures.append(what)
 
     def clear(self, when):
+        """No keyboard flag set in either state, and no modifier key down:
+        not an exact value, since the other bits come and go."""
         combined, hid = self.sample(when)
+        down = keys_down()
+        if down:
+            print("{0}: {1:8} keys down {2}".format(self.name, when, down))
         self.check("no modifier down " + when,
-                   not combined & drive.MODIFIER_MASK and not hid & drive.MODIFIER_MASK)
+                   not combined & KEYBOARD_FLAGS and not hid & KEYBOARD_FLAGS and not down)
 
 
 def start(executable, work, n):
