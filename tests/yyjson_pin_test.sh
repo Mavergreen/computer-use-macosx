@@ -6,6 +6,21 @@
 #          DIGEST moved and SHA256 is stale
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if ! command -v git >/dev/null 2>&1; then
+  echo "SKIP yyjson_pin_test: no git" >&2
+  exit 77
+fi
+# platform: on macOS, /usr/bin/git is an xcode-select shim that pops an install dialog
+if [ "$(uname -s)" = Darwin ]; then
+  case "$(command -v git)" in
+  /usr/bin/*)
+    if ! xcode-select -p >/dev/null 2>&1; then
+      echo "SKIP yyjson_pin_test: no Command Line Tools (git is an xcode-select shim)" >&2
+      exit 77
+    fi
+    ;;
+  esac
+fi
 git --version >/dev/null 2>&1 || { echo "SKIP yyjson_pin_test: no git that runs"; exit 77; }
 [ -f "$ROOT/scripts/pin-yyjson.sh" ] || { echo "FAIL: scripts/pin-yyjson.sh does not exist"; exit 1; }
 fail() { echo "FAIL: $1"; exit 1; }

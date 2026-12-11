@@ -7,6 +7,21 @@ py=/usr/bin/python2.7
 "$py" "$repo/tests/desktop/drive.py" --self-test-match || { echo "FAIL: drive.py's mentions comparator self-test" >&2; exit 1; }
 "$py" "$repo/tests/desktop/drive.py" --self-test-ready || { echo "FAIL: drive.py's readiness guard self-test" >&2; exit 1; }
 sha="$(cat "$repo/tests/protocol/REFERENCE")"
+if ! command -v git >/dev/null 2>&1; then
+  echo "SKIP: no git" >&2
+  exit 77
+fi
+# platform: on macOS, /usr/bin/git is an xcode-select shim that pops an install dialog
+if [ "$(uname -s)" = Darwin ]; then
+  case "$(command -v git)" in
+  /usr/bin/*)
+    if ! xcode-select -p >/dev/null 2>&1; then
+      echo "SKIP: no Command Line Tools (git is an xcode-select shim)" >&2
+      exit 77
+    fi
+    ;;
+  esac
+fi
 if ! git -C "$repo" cat-file -e "$sha:src/mcp_server.py" 2>/dev/null; then
   echo "SKIP: reference commit $sha is unreachable (shallow checkout?)" >&2
   exit 77
