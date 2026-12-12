@@ -40,6 +40,17 @@ drifted, and ignores the annotations described below.
   JSON is equivalent.
 - The JSON nesting limit, key order inside objects, number formatting where
   JSON gives a choice, and the "(Not Responding)" state while idle.
+- The host apps. Python took one host from the environment
+  (`__CFBundleIdentifier`, or a table of `TERM_PROGRAM` values); the engine
+  finds a set of them from the process tree, through tmux to each attached
+  client's terminal, or from `CU_MAVERICKS_HOST` (`src/host_walk.h`). It
+  hides, guards and names them all ("Terminal and iTerm2"), names the one in
+  front when the focus guard refuses, and unhides every app it hid, a
+  detached client's terminal included. With no host it says so: `request_access`'s
+  `note` ends `No host app was found (REASON), so nothing is hidden or
+  guarded.`, and the first guarded tool call of the session adds that
+  sentence as one more text item (`host-set`, `host-none`,
+  `host-detached`).
 
 ## How failures compare
 
@@ -140,6 +151,10 @@ re-expected it. The departures are:
   the same batch ended the whole session. `actions` that
   is not a list is a tool error before any step runs; an empty string or
   object is an empty batch, as it was.
+- The host set and the no-host notice (see "May change"): `host-set`,
+  `host-none` and `host-detached` hold the engine's replies and calls, and
+  Python's recording, with the first host as its one host, under
+  `recorded`.
 - A failed idle unhide no longer ends the session: the engine keeps
   answering, and tries again at shutdown, as Python's `finally` did
   (`idle-unhide-fails`, renamed from `fatal-idle-unhide`; exit 0, not 1).
@@ -194,6 +209,7 @@ above.
 | A stop signal during a request | `batch-signal` (live only) | Python's handler unhid the host and exited at once, even inside a batch. The engine's handler only records the signal (`sys_stopping` in `src/sys.h`). A sleep it interrupts (the recomposite pause, the batch pacing) returns early, and the request in hand is abandoned without a reply: the core checks before each tool, each batch step and each backend call of the host guard and the hide, and after their sleeps. After the signal the only backend call is `unhide_host`, from `core_shutdown`, and the exit is 0, as in Python. A backend call already under way when the signal arrives finishes first. |
 | `/tmp/cu-mavericks-XXXXXX.jpg` names | `tools-basic` | The fake returns `/tmp/cu-mavericks-FAKE.jpg`. Real names have random characters from mkstemps' alphabet, which differs from Python's `tempfile`. |
 | Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks) | `handshake`, `malformed`, `unicode`, `simple-tools`, `simple-host`, `batch-edges`, `idle-unhide-fails`, `float-bytes`, `method-nonascii`, `nonobject`, `params-null`, `tools-list-nonascii-app`, `tools-list-rawbyte-app` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name killed the process (`unicode`). The engine fixes that (see the defects below). |
+| The host set | `host-set`, `host-none`, `host-detached` | The fake backend answers `cu_hosts` with the scenario's `host_bundles` (or its `host_bundle` as a set of one) and `host_reason`, and logs no call for it. An empty set without a reason is one the core says nothing about: that is how the recordings with `"host_bundle": null` replay, since Python had no notice. A `{"host_bundles": [...], "host_reason": "..."}` input entry changes the set from there on, so such a scenario is replayed but not run live. |
 | Unicode lowercasing | `displays`, `unicode`, `coords` | `switch_display` lowercases ASCII and U+0130 (which Python 2.7 lowers to `i`), the only characters whose lowering can make a match with a display name, and leaves other characters alone, where Python 2.7 uses its Unicode 5.2 tables. Only names on which both agree are recorded. |
 | `apps` given as a JSON object | `tools-basic`, `unicode` | Not recorded. Python lists the keys in its dict iteration order. |
 | A JSON object with more than one key, shown in text or iterated: a `method` in `method not found: {...}`, an `app` in `Opened "{...}"`, or an object iterated as `apps` or as `list_running_applications`' result | none | Not recorded. Python shows and iterates a dict in hash order; the native engine uses the order the keys arrived in. One-key objects are recorded (`simple-tools`). |
@@ -218,8 +234,9 @@ Each scenario's `exemptions` field repeats the rows that touch it.
 - Calls are compared by name, parameter names and numeric value; int versus
   float kind is ignored.
 - Exit codes are compared exactly.
-- The `["idle", {"seconds": N}]` markers and the U+DC80–U+DCFF raw-byte input
-  encoding are part of the format. The same encoding spells `listdir` names
+- The `["idle", {"seconds": N}]` markers, the `{"host_bundles": [...]}` input
+  entries and the U+DC80–U+DCFF raw-byte input encoding are part of the
+  format. The same encoding spells `listdir` names
   that are not UTF-8 (`listdir-rawbytes`, `tools-list-rawbyte-app`). The
   fake's `sys_listdir` turns them back into the raw bytes, as the real one
   returns a name.
@@ -235,7 +252,7 @@ Each scenario's `exemptions` field repeats the rows that touch it.
 (`src/loop_posix.c`), with the real clock and signal handling, over the fake
 backend, on a pipe (`runner-live --live`):
 
-- Every scenario without `{"idle": N}` markers is sent whole. Its replies,
+- Every scenario without `{"idle": N}` markers or host entries is sent whole. Its replies,
   exit status and backend calls must match the recording, leaving out the
   recording's virtual sleeps.
 
@@ -255,14 +272,16 @@ backend, on a pipe (`runner-live --live`):
 The Mac binary runs the same core and line splitter (`src/loop_shared.c`)
 under `loop_gcd_run` (`src/mac/loop_gcd.m`): GCD sources on the main queue,
 with `CFRunLoopRun()` on the main thread. `tests/mcp-smoke.py` checks it
-without touching the desktop (no host terminal in its environment, no
-input events): EOF after the handshake exits 0; stdin from an empty file
+without touching the desktop (`CU_MAVERICKS_HOST=none`, so no host app, and
+no input events), apart from its first run, which finds the host apps but
+only lists the tools: EOF after the handshake exits 0; stdin from an empty file
 exits 0, and from a file whose last line has no newline answers it and
 exits 0 (kqueue reports no end of file for a regular file, so the loop
 drains one with reads instead of a read source); SIGTERM, SIGHUP and SIGINT
 0.5 s into a 5 s `wait` exit 0 within 1.5 s, without answering the wait;
 and with `CU_MAVERICKS_UNHIDE_IDLE=1`, 3 s after a `tools/call` the log
-holds one `idle for 1s:` line. The core logs every idle check that way,
+holds one `idle for 1s:` line, and one line saying the guard is turned off
+by `CU_MAVERICKS_HOST=none`. The core logs every idle check that way,
 whether or not it had hidden the host, so the check sees the idle timer
 fire where nothing can be hidden.
 

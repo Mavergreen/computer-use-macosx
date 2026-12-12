@@ -137,13 +137,46 @@ void out_error(tool_out *out, const char *fmt, ...)
 }
 
 /* ---- The host terminal -----------------------------------------------------
-   The core hides it before acting, and refuses to act when it is in front
-   or under the pointer (tools.h). */
+   The core hides the hosts before acting, and refuses to act when one is in
+   front or under the pointer (tools.h). */
 
-static const char *host(void)
+bool hosts_refresh(cu_error *err)
 {
-    const char *h = cu_host_bundle();
-    return h && *h ? h : NULL;
+    if (g_session.hosts_fresh) return true;
+    if (!cu_hosts(&g_session.hosts, &g_session.nhosts, &g_session.host_reason, err)) return false;
+    g_session.hosts_fresh = true;
+    return true;
+}
+
+/* The hosts for a guard, asked for once per tool call. With none, the
+   notice is due, unless a reply has given it. */
+static bool guarded_hosts(size_t *n, cu_error *err)
+{
+    if (!hosts_refresh(err)) return false;
+    *n = g_session.nhosts;
+    if (!*n && g_session.host_reason && !g_session.notice_given) g_session.notice_due = true;
+    return true;
+}
+
+char *host_notice(void)
+{
+    text t = { NULL, 0, 0 };
+    if (g_session.nhosts || !g_session.host_reason) return NULL;
+    text_putf(&t, "No host app was found (%s), so nothing is hidden or guarded.", g_session.host_reason);
+    return t.s;
+}
+
+/* The bundle ids joined as cu_host_display_name joins names. */
+static char *joined_hosts(void)
+{
+    text t = { NULL, 0, 0 };
+    size_t i, n = g_session.nhosts;
+    text_put(&t, "", 0);
+    for (i = 0; i < n; i++) {
+        if (i) text_puts(&t, i + 1 == n ? " and " : ", ");
+        text_puts(&t, g_session.hosts[i]);
+    }
+    return t.s;
 }
 
 bool host_name(char **name, cu_error *err)
@@ -151,10 +184,32 @@ bool host_name(char **name, cu_error *err)
     if (!cu_host_display_name(name, err)) return false;
     if (!**name) {
         free(*name);
-        *name = malloc(strlen(host()) + 1);
-        if (!*name) abort();
-        strcpy(*name, host());
+        *name = joined_hosts();
     }
+    return true;
+}
+
+/* The name for people of the running app with this bundle id, or the
+   bundle id; malloc'd. */
+static bool app_name(const char *bundle_id, char **name, cu_error *err)
+{
+    cu_app *apps;
+    size_t n, i;
+    const char *found = bundle_id;
+    if (!cu_list_running_applications(&apps, &n, err)) return false;
+    for (i = 0; i < n; i++)
+        if (strcmp(apps[i].bundle_id, bundle_id) == 0 && *apps[i].localized_name) {
+            found = apps[i].localized_name;
+            break;
+        }
+    *name = malloc(strlen(found) + 1);
+    if (!*name) abort();
+    strcpy(*name, found);
+    for (i = 0; i < n; i++) {
+        free(apps[i].bundle_id);
+        free(apps[i].localized_name);
+    }
+    free(apps);
     return true;
 }
 
@@ -168,14 +223,21 @@ bool still_going(cu_error *err)
 bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err)
 {
     char *front, *name;
+    size_t n, i;
+    bool named;
     *blocked = false;
     if (!still_going(err)) return false;
-    if (!host()) return true;
+    if (!guarded_hosts(&n, err)) return false;
+    if (!n) return true;
     if (!cu_frontmost_bundle(&front, err)) return false;
-    *blocked = strcmp(front, host()) == 0;
+    for (i = 0; i < n && strcmp(front, g_session.hosts[i]) != 0; i++)
+        ;
+    *blocked = i < n;
+    /* With one host, its name is the hosts' name. */
+    named = !*blocked || (n == 1 ? host_name(&name, err) : app_name(front, &name, err));
     free(front);
+    if (!named) return false;
     if (!*blocked) return true;
-    if (!host_name(&name, err)) return false;
     out_error(out, "\"%s\" is not in the allowed applications and is currently in front. "
                    "It is the terminal hosting this client session, so this input would be "
                    "delivered to the client session itself. Bring your target application to "
@@ -187,9 +249,11 @@ bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err)
 bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
 {
     char *name;
+    size_t n;
     *blocked = false;
     if (!still_going(err)) return false;
-    if (!host()) return true;
+    if (!guarded_hosts(&n, err)) return false;
+    if (!n) return true;
     if (!cu_host_window_at_point(x, y, blocked, err)) return false;
     if (!*blocked) return true;
     if (!host_name(&name, err)) return false;
@@ -204,16 +268,15 @@ bool host_point_blocked(const char *action, double x, double y, tool_out *out, b
 
 bool host_hide(bool *appeared, cu_error *err)
 {
-    const char *ids[1];
     cu_window *wins;
-    size_t n, i;
+    size_t nhosts, n, i;
     bool visible = false, hidden;
     cu_error ignored;
     if (appeared) *appeared = false;
     if (!still_going(err)) return false;
-    if (!host()) return true;
-    ids[0] = host();
-    if (cu_list_window_locations(ids, 1, &wins, &n, &ignored)) {
+    if (!guarded_hosts(&nhosts, err)) return false;
+    if (!nhosts) return true;
+    if (cu_list_window_locations(g_session.hosts, nhosts, &wins, &n, &ignored)) {
         for (i = 0; i < n; i++) {
             if (wins[i].layer == 0) visible = true;
             free(wins[i].bundle_id);
@@ -256,7 +319,17 @@ static bool t_request_access(yyjson_val *args, tool_out *out, cu_error *err)
     text t = { NULL, 0, 0 };
     bool first = true;
     size_t i, start;
-    text_puts(&t, "{\"note\": \"Mavericks port: no per-app enforcement; all apps auto-granted.\", \"granted\": [");
+    text note = { NULL, 0, 0 };
+    char *notice;
+    if (!hosts_refresh(err)) return false;
+    notice = host_notice();
+    text_puts(&note, "Mavericks port: no per-app enforcement; all apps auto-granted.");
+    if (notice) text_putf(&note, " %s", notice);
+    free(notice);
+    text_puts(&t, "{\"note\": ");
+    json_string(&t, note.s, note.n);
+    free(note.s);
+    text_puts(&t, ", \"granted\": [");
 #define GRANT(write)                                    \
     do {                                                \
         if (!first) text_puts(&t, ", ");                    \

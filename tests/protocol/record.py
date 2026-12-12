@@ -9,6 +9,10 @@ feeds it the scenario's input, and writes OUT:
 
 Scenario format (tests/protocol/scenarios/*.json):
   host_bundle  fake cu_actions.HOST_BUNDLE, or null.
+  host_bundles the engine's host set, instead of host_bundle; Python has one
+               host, so HOST_BUNDLE is the first, or None when it is empty.
+  host_reason  why the engine found no host; Python has no such text, so
+               it is ignored here.
   env          environment variables set before mcp_server is imported.
                Every other CU_MAVERICKS_* variable is removed.
   listdir      path -> entries. null, or a path that is absent, raises
@@ -16,7 +20,10 @@ Scenario format (tests/protocol/scenarios/*.json):
                U+DC80..U+DCFF stand for raw bytes that are not UTF-8. os.path.expanduser returns its argument unchanged, so
                the home directory is spelled "~" ("~/Applications").
   canned       cu function -> queue of results, or {"raise": [Type, msg]}.
-  input        each entry is one stdin line (no newline), or {"idle": N}.
+  input        each entry is one stdin line (no newline), {"idle": N}, or
+               {"host_bundles": [...], "host_reason": "..."}, which changes
+               the host from there on, as host_bundles does at the start,
+               and records nothing.
                A line string is encoded as UTF-8, except that U+DC80..U+DCFF
                stand for the single raw bytes 0x80..0xFF (Python 3's
                surrogateescape), so invalid UTF-8 can be written.
@@ -108,6 +115,14 @@ def _write_expected(path, stdout_lines, calls, status):
         f.write(text)
 
 
+def _first_host(d):
+    """The one host Python can have: host_bundle, or host_bundles' first."""
+    if "host_bundles" in d:
+        hosts = d["host_bundles"]
+        return hosts[0] if hosts else None
+    return d.get("host_bundle")
+
+
 def main(argv):
     if len(argv) != 4:
         sys.stderr.write("usage: record.py SOURCE_DIR SCENARIO OUT\n")
@@ -118,7 +133,8 @@ def main(argv):
     source_dir, scenario_path, out_path = argv[1:]
     with open(scenario_path) as f:
         scenario = json.load(f)
-    unknown = set(scenario) - set(["host_bundle", "env", "listdir", "canned", "input", "exemptions"])
+    unknown = set(scenario) - set(["host_bundle", "host_bundles", "host_reason", "env", "listdir", "canned",
+                                 "input", "exemptions"])
     if unknown:
         sys.stderr.write("record.py: unknown scenario keys: %s\n" % sorted(unknown))
         return 2
@@ -126,7 +142,7 @@ def main(argv):
     sys.dont_write_bytecode = True
     sys.path.insert(0, _HERE)
     import fake_cu
-    fake_cu.configure(scenario.get("host_bundle"), scenario.get("canned"))
+    fake_cu.configure(_first_host(scenario), scenario.get("canned"))
     sys.modules["cu_actions"] = fake_cu
 
     for k in list(os.environ):
@@ -171,7 +187,11 @@ def main(argv):
 
         def lines():
             for item in scenario.get("input", []):
-                if isinstance(item, dict):
+                if isinstance(item, dict) and "host_bundles" in item:
+                    fake_cu.HOST_BUNDLE = _first_host(item)
+                    if fake_cu.HOST_BUNDLE is not None:
+                        fake_cu.HOST_BUNDLE = fake_cu.HOST_BUNDLE.encode("utf-8")
+                elif isinstance(item, dict):
                     n = item["idle"]
                     if not isinstance(n, int) or isinstance(n, bool) or n < 0:
                         raise ValueError("idle must be a non-negative integer: %r" % (n,))

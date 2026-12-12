@@ -440,14 +440,64 @@ static yyjson_mut_doc *g_doc;
 static yyjson_mut_val *g_calls;
 static yyjson_val *g_defaults, *g_canned, *g_listdir;
 static size_t g_used[64];
-static char *g_host;
+static char **g_hosts;    /* the host set cu_hosts answers with */
+static size_t g_nhosts;
+static char *g_host_reason;
 static char *g_clipboard;
 static size_t g_clipboard_len;
 static double g_clock = 1000.0;
 
+static void hosts_free(void)
+{
+    size_t i;
+    for (i = 0; i < g_nhosts; i++) free(g_hosts[i]);
+    free(g_hosts);
+    free(g_host_reason);
+    g_hosts = NULL;
+    g_nhosts = 0;
+    g_host_reason = NULL;
+}
+
+bool fake_set_hosts(yyjson_val *o, cu_error *err)
+{
+    yyjson_val *one = yyjson_obj_get(o, "host_bundle"), *set = yyjson_obj_get(o, "host_bundles"),
+               *reason = yyjson_obj_get(o, "host_reason"), *item;
+    yyjson_arr_iter it;
+    if (one && set) {
+        cu_error_set(err, "host_bundle and host_bundles are both given");
+        return false;
+    }
+    if (one && !yyjson_is_str(one) && !yyjson_is_null(one)) {
+        cu_error_set(err, "host_bundle must be a string or null");
+        return false;
+    }
+    if (set && !yyjson_is_arr(set)) {
+        cu_error_set(err, "host_bundles must be a list");
+        return false;
+    }
+    yyjson_arr_iter_init(set, &it);
+    while ((item = yyjson_arr_iter_next(&it)) != NULL)
+        if (!yyjson_is_str(item)) {
+            cu_error_set(err, "host_bundles must be a list of strings");
+            return false;
+        }
+    if (reason && !yyjson_is_str(reason)) {
+        cu_error_set(err, "host_reason must be a string");
+        return false;
+    }
+    hosts_free();
+    g_hosts = malloc(sizeof *g_hosts * (set ? yyjson_arr_size(set) + 1 : 2));
+    if (!g_hosts) abort();
+    if (yyjson_is_str(one)) g_hosts[g_nhosts++] = dup(yyjson_get_str(one));
+    yyjson_arr_iter_init(set, &it);
+    while ((item = yyjson_arr_iter_next(&it)) != NULL) g_hosts[g_nhosts++] = dup(yyjson_get_str(item));
+    g_host_reason = reason ? dup(yyjson_get_str(reason)) : NULL;
+    return true;
+}
+
 bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
 {
-    yyjson_val *host = yyjson_obj_get(scenario, "host_bundle"), *key, *queue, *item;
+    yyjson_val *key, *queue, *item;
     yyjson_obj_iter it;
     yyjson_arr_iter ai;
     cu_error why;
@@ -455,8 +505,7 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     g_defaults = defaults;
     g_canned = yyjson_obj_get(scenario, "canned");
     g_listdir = yyjson_obj_get(scenario, "listdir");
-    free(g_host);
-    g_host = yyjson_is_str(host) ? dup(yyjson_get_str(host)) : NULL;
+    if (!fake_set_hosts(scenario, err)) return false;
     yyjson_mut_doc_free(g_doc);
     g_doc = yyjson_mut_doc_new(NULL);
     g_calls = yyjson_mut_arr(g_doc);
@@ -588,7 +637,16 @@ static bool call_void(const char *name, yyjson_mut_val *p, cu_error *err)
 
 void cu_backend_init(void) {}
 
-const char *cu_host_bundle(void) { return g_host; }
+/* Not logged: the recordings have no such call (Python read its one host
+   from a variable). */
+bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_error *err)
+{
+    (void)err;
+    *bundles = (const char *const *)g_hosts;
+    *n = g_nhosts;
+    *reason = g_nhosts ? NULL : g_host_reason;
+    return true;
+}
 
 bool cu_list_displays(cu_display **out, size_t *count, cu_error *err)
 {

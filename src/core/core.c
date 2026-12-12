@@ -30,9 +30,12 @@ bool core_env_read(core_env *env, cu_error *err)
 
 void core_init(const core_env *env)
 {
+    cu_error err;
     memset(&g_session, 0, sizeof g_session);
     g_session.idle_unhide = env->idle_unhide;
     g_session.last_activity = sys_now();
+    /* The hosts are found at startup too; the backend logs what it found. */
+    if (!hosts_refresh(&err)) sys_log("finding the host apps failed: %s", err.text);
     tools_init();
 }
 
@@ -367,6 +370,8 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
     if (yyjson_is_str(name)) tool = tools_find(yyjson_get_str(name), yyjson_get_len(name));
     g_session.last_activity = sys_now();
     g_session.idle_pending = true;
+    g_session.hosts_fresh = false;
+    g_session.notice_due = false;
     err.text[0] = 0;
     if (!tool) {
         char *s = name && value_truthy(name) ? shown(name) : NULL;
@@ -378,6 +383,13 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
         /* What the tool did before it failed is not shown. */
         yyjson_mut_arr_clear(out.content);
         out_error(&out, "%s: %s", tool->name, err.text);
+    }
+    /* The first guarded call that finds no host says so, once a session. */
+    if (g_session.notice_due && !sys_stopping()) {
+        char *notice = host_notice();
+        if (notice) out_text(&out, notice);
+        free(notice);
+        g_session.notice_given = true;
     }
     g_session.last_activity = sys_now();
     yyjson_mut_obj_add_bool(doc, result, "isError", out.is_error);

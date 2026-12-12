@@ -70,7 +70,7 @@ drain=12
   sleep $((settle + drain + 15))
 } 2>/dev/null | (
   unset TERM_PROGRAM __CFBundleIdentifier
-  CU_MAVERICKS_LOG="$tmp/server.log" exec "$CU_NATIVE_BIN"
+  CU_MAVERICKS_HOST=none CU_MAVERICKS_LOG="$tmp/server.log" exec "$CU_NATIVE_BIN"
 ) > "$tmp/out" 2> "$tmp/err" &
 pid=$!
 sleep "$settle"

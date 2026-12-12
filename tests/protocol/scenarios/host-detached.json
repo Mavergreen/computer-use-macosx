@@ -1,0 +1,18 @@
+{
+"host_bundles": ["dev.mavergreen.iterm2.app"],
+"env": {},
+"listdir": {},
+"canned": {
+ "list_window_locations": [[{"bundleId": "dev.mavergreen.iterm2.app", "ownerName": "iTerm2", "windowTitle": "zsh", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}]],
+ "hide_host": [{"hidden": true}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ {"host_bundles": [], "host_reason": "no client is attached to tmux session claudes"},
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ {"idle": 31}
+],
+"exemptions": ["The host set: the fake answers cu_hosts with host_bundles and host_reason and logs no call for it; Python had one host, the first. A host_bundles input entry changes the set, so this is replayed, not run live.", "Timing jitter: the clock is virtual; real idle unhides land within about a second of the threshold.", "JPEG bytes: placeholder base64."]
+}

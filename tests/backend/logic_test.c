@@ -14,7 +14,9 @@
    It also checks the events that key, type, hold_key and a click build,
    in order, with their types and flags. The backend is built with
    CU_BACKEND_RECORD_EVENTS, which hands each event to
-   backend_record_event below in place of posting it. */
+   backend_record_event below in place of posting it, and asks
+   backend_fake_app and backend_fake_hide below in place of the workspace,
+   so that hiding the host is checked without touching a real app. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -253,6 +255,87 @@ static void check_events(void)
     }
 }
 
+/* The running apps, for cu_hide_host and cu_unhide_host: the backend asks
+   backend_fake_app and backend_fake_hide in place of the workspace. */
+static struct {
+    const char *bundle;
+    bool running, hidden;
+    int hides, unhides;
+} fake_apps[] = {
+    { "test.engine-hid", true, false, 0, 0 },
+    { "test.user-hid", true, true, 0, 0 },
+    { "test.not-running", false, false, 0, 0 },
+};
+
+bool backend_fake_app(const char *bundle_id, bool *is_hidden);
+bool backend_fake_hide(const char *bundle_id, bool hide);
+void backend_find_hosts(void);
+
+bool backend_fake_app(const char *bundle_id, bool *is_hidden)
+{
+    size_t i;
+    for (i = 0; i < COUNT(fake_apps); i++) {
+        if (strcmp(fake_apps[i].bundle, bundle_id) != 0 || !fake_apps[i].running) continue;
+        *is_hidden = fake_apps[i].hidden;
+        return true;
+    }
+    return false;
+}
+
+bool backend_fake_hide(const char *bundle_id, bool hide)
+{
+    size_t i;
+    for (i = 0; i < COUNT(fake_apps); i++) {
+        if (strcmp(fake_apps[i].bundle, bundle_id) != 0 || !fake_apps[i].running) continue;
+        fake_apps[i].hidden = hide;
+        if (hide) fake_apps[i].hides++;
+        else fake_apps[i].unhides++;
+        return true;
+    }
+    return false;
+}
+
+static void hide_check(const char *what, bool ok, bool got, bool want)
+{
+    checks++;
+    if (!ok || got != want) {
+        failures++;
+        fprintf(stderr, "FAIL hide: %s: got %s, want %s\n", what, ok ? (got ? "true" : "false") : "a failed call",
+                want ? "true" : "false");
+    }
+}
+
+/* The engine hides a showing host and shows it again; one the user had
+   hidden already is left hidden, through two rounds and the final unhide,
+   and still counts as hidden. */
+static void check_hide(void)
+{
+    cu_error err = { { 0 } };
+    bool hidden = false, ok;
+    int round;
+    setenv("CU_MAVERICKS_HOST", "test.engine-hid,test.user-hid,test.not-running", 1);
+    backend_find_hosts();
+    for (round = 1; round <= 2; round++) {
+        ok = cu_hide_host(&hidden, &err);
+        hide_check("cu_hide_host says a host is hidden", ok, hidden, true);
+        hide_check("the showing host is hidden", ok, fake_apps[0].hidden, true);
+        hide_check("the user's hidden host is still hidden", ok, fake_apps[1].hidden, true);
+        ok = cu_unhide_host(&err);
+        hide_check("the host the engine hid shows again", ok, fake_apps[0].hidden, false);
+        hide_check("the user's hidden host stays hidden", ok, fake_apps[1].hidden, true);
+    }
+    hide_check("the engine hid the showing host once a round", true, fake_apps[0].hides == 2, true);
+    hide_check("the engine showed it once a round", true, fake_apps[0].unhides == 2, true);
+    hide_check("the engine never hid or showed the user's hidden host", true,
+               fake_apps[1].hides == 0 && fake_apps[1].unhides == 0, true);
+    fake_apps[1].hidden = false;
+    ok = cu_hide_host(&hidden, &err);
+    hide_check("the user's host, shown again, is hidden", ok, fake_apps[1].hidden, true);
+    ok = cu_unhide_host(&err);
+    hide_check("and is shown again by the engine, which hid it", ok, fake_apps[1].hidden, false);
+    unsetenv("CU_MAVERICKS_HOST");
+}
+
 static uint64_t want_uint(yyjson_val *want) { return yyjson_get_uint(yyjson_obj_get(want, "ok")); }
 
 static void check_parse_modifiers(yyjson_val *cases)
@@ -418,6 +501,7 @@ int main(int argc, char **argv)
     check_scroll_amount(yyjson_obj_get(want, "scroll_amount"));
     check_repeat(yyjson_obj_get(want, "repeat"));
     check_events();
+    check_hide();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

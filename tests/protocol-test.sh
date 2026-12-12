@@ -165,7 +165,8 @@ start_live() {
 live_count=0
 for s in "$proto"/scenarios/*.json; do
   [ -f "$s" ] || continue
-  if grep -q '{"idle"' "$s"; then
+  # spec: 2026-12-09-host-detection: a live run cannot change the fake's hosts mid-scenario, so input entries that do are replayed only
+  if grep -q '{"idle"' "$s" || grep -q '{"host_bundles"' "$s"; then
     continue
   fi
   e="$proto/expected/$(basename "$s")"
@@ -246,4 +247,4 @@ unset CU_MAVERICKS_UNHIDE_IDLE
 [ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
 [ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_host called again at EOF"
 "$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
-echo "PASS: live stdin loop: $live_count scenarios without idle markers, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch and idle unhide ($cc)"
+echo "PASS: live stdin loop: $live_count scenarios without idle or host markers, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch and idle unhide ($cc)"

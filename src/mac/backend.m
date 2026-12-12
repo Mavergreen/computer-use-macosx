@@ -62,6 +62,7 @@
 
 #include "../backend.h"
 #include "../sys.h"
+#include "host_mac.h"
 #include "keys.h"
 
 /* The class named NAME, looked up by objc_getClass("NAME"): the form of
@@ -75,7 +76,6 @@
 
 #define STOPPED "a stop signal arrived"
 
-static char *g_host_bundle;     /* NULL when no host was detected */
 static bool g_initialized;
 
 /* Allocation failure ends the process, as it does in the core. */
@@ -250,46 +250,122 @@ static bool stopped(cu_error *err)
     return true;
 }
 
-/* ---- Start-up --------------------------------------------------------------- */
+/* ---- The hosts ---------------------------------------------------------------
+   The GUI apps this session runs in (backend.h's cu_hosts). Found at start-up,
+   from CU_MAVERICKS_HOST or by the walk (src/host_walk.h), then walked again
+   at each cu_hosts unless CU_MAVERICKS_HOST named them; the core asks once
+   per tool call. Everything here runs on the main thread, as the rest of the
+   backend does (src/mac/loop_gcd.m). */
 
-/* The terminal this session runs in: its bundle id from the environment
-   Launch Services gives it, or else the one its TERM_PROGRAM names. */
-static const char *detect_host_bundle(void)
+static host_found g_hosts;      /* sticky: see host_merge */
+static bool g_hosts_fixed;      /* CU_MAVERICKS_HOST named them */
+static bool g_hosts_logged;     /* the start-up line is written */
+static char *g_hosts_why;       /* the last incomplete walk's reason, logged */
+static char **g_hidden;         /* the apps cu_hide_host hid, by bundle id */
+static size_t g_nhidden;
+
+/* The hosts' bundle ids joined with ", ", for the log; malloc'd. */
+static char *hosts_text(void)
 {
-    static const char *const by_program[][2] = {
-        { "Apple_Terminal", "com.apple.Terminal" },
-        { "iTerm.app", "com.googlecode.iterm2" },
-        { "ghostty", "com.mitchellh.ghostty" },
-        { "kitty", "net.kovidgoyal.kitty" },
-        { "WarpTerminal", "dev.warp.Warp-Stable" },
-        { "vscode", "com.microsoft.VSCode" },
-    };
-    const char *bid = getenv("__CFBundleIdentifier");
-    const char *program = getenv("TERM_PROGRAM");
-    size_t i;
-    if (bid && *bid) return bid;
-    if (!program) program = "";
-    for (i = 0; i < sizeof by_program / sizeof by_program[0]; i++)
-        if (strcmp(program, by_program[i][0]) == 0) return by_program[i][1];
-    return NULL;
+    size_t i, len = 1;
+    char *t;
+    for (i = 0; i < g_hosts.n; i++) len += strlen(g_hosts.bundles[i]) + 2;
+    t = xmalloc(len);
+    t[0] = 0;
+    for (i = 0; i < g_hosts.n; i++) {
+        if (i) strcat(t, ", ");
+        strcat(t, g_hosts.bundles[i]);
+    }
+    return t;
 }
 
+static const char *hosts_reason(void)
+{
+    return g_hosts.reason && *g_hosts.reason ? g_hosts.reason : "the walk gave no reason";
+}
+
+/* One line: the hosts, prefixed by what found them, or why there are none. */
+static void log_hosts(const char *found_by)
+{
+    char *t;
+    if (!g_hosts.n) {
+        sys_log("No host app was found (%s), so nothing is hidden or guarded.", hosts_reason());
+        return;
+    }
+    t = hosts_text();
+    sys_log("%s: %s", found_by, t);
+    free(t);
+}
+
+static void hosts_find(void)
+{
+    if (host_from_override(getenv("CU_MAVERICKS_HOST"), &g_hosts)) {
+        g_hosts_fixed = true;
+        return;
+    }
+    host_find(host_mac_os(), (int)getpid(), &g_hosts);
+}
+
+/* A walk merged into the hosts: one that completed replaces them, any other
+   only adds (host_merge). The hosts are logged when they change, and an
+   incomplete walk's reason when it is new. */
+static void hosts_walk_again(void)
+{
+    host_found fresh;
+    char *was, *now;
+    memset(&fresh, 0, sizeof fresh);
+    host_find(host_mac_os(), (int)getpid(), &fresh);
+    if (fresh.complete) {
+        free(g_hosts_why);
+        g_hosts_why = NULL;
+    } else if (fresh.reason && (!g_hosts_why || strcmp(g_hosts_why, fresh.reason) != 0)) {
+        sys_log("finding the host apps: %s; %s", fresh.reason,
+                g_hosts.n ? "the hosts found before are kept"
+                          : "no host was found before, so there is none to keep");
+        free(g_hosts_why);
+        g_hosts_why = xstrdup(fresh.reason);
+    }
+    was = hosts_text();
+    host_merge(&g_hosts, &fresh);
+    host_found_free(&fresh);
+    now = hosts_text();
+    if (strcmp(was, now) != 0) log_hosts("the hosts are now");
+    free(was);
+    free(now);
+}
+
+bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_error *err)
+{
+    @autoreleasepool {
+        (void)err;
+        if (!g_hosts_logged) {
+            /* cu_backend_init found them, before the log was open. */
+            g_hosts_logged = true;
+            log_hosts(g_hosts_fixed ? "the hosts, from CU_MAVERICKS_HOST" : "the hosts");
+        } else if (!g_hosts_fixed) {
+            hosts_walk_again();
+        }
+        *bundles = (const char *const *)g_hosts.bundles;
+        *n = g_hosts.n;
+        *reason = g_hosts.n ? NULL : hosts_reason();
+        return true;
+    }
+}
+
+/* ---- Start-up --------------------------------------------------------------- */
+
 /* A process that may post events and read the pasteboard, without a Dock
-   icon or a menu bar. */
+   icon or a menu bar, and the hosts as they are at start-up. */
 void cu_backend_init(void)
 {
     @autoreleasepool {
-        const char *host;
         if (g_initialized) return;
         g_initialized = true;
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
-        host = detect_host_bundle();
-        g_host_bundle = host ? xstrdup(host) : NULL;
+        hosts_find();
     }
 }
-
-const char *cu_host_bundle(void) { return g_host_bundle; }
 
 /* Runs the run loop for a while, so that AppKit's cached views of the
    workspace catch up. */
@@ -1266,13 +1342,34 @@ OUT_OF_LINE static bool app_has_bundle(id a, const char *bundle_id)
     return same;
 }
 
-/* The running application with this bundle id, or nil. */
-static id running_with_bundle(const char *bundle_id)
+/* The running application with this bundle id, or nil. runningApplications
+   is run-loop-cached: pump first. */
+OUT_OF_LINE static id running_with_bundle(const char *bundle_id)
 {
-    pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
     for (id a in [[NSWorkspace sharedWorkspace] runningApplications])
         if (app_has_bundle(a, bundle_id)) return a;
     return nil;
+}
+
+#ifdef CU_BACKEND_RECORD_EVENTS
+/* tests/backend/logic_test.c builds the backend with this defined, and
+   stands in for the running apps: whether one with this bundle id runs and
+   is hidden, and hiding or showing it. */
+bool backend_fake_app(const char *bundle_id, bool *is_hidden);
+bool backend_fake_hide(const char *bundle_id, bool hide);
+void backend_find_hosts(void);
+static bool host_app(const char *bundle_id, bool *is_hidden) { return backend_fake_app(bundle_id, is_hidden); }
+static bool host_hide(const char *bundle_id) { return backend_fake_hide(bundle_id, true); }
+static bool host_unhide(const char *bundle_id) { return backend_fake_hide(bundle_id, false); }
+/* The hosts as cu_backend_init finds them, without its NSApplication. */
+void backend_find_hosts(void) { hosts_find(); }
+#else
+/* Whether a is a running application, and if so whether it is hidden. */
+OUT_OF_LINE static bool app_state(id a, bool *is_hidden)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
+    *is_hidden = [a isHidden];
+    return true;
 }
 
 /* a.hide(); false when a is not a running application */
@@ -1291,6 +1388,13 @@ OUT_OF_LINE static bool unhide_app(id a)
     return true;
 }
 
+/* The running app with this bundle id: whether there is one and it is
+   hidden, and hiding or showing it; false when none runs. */
+static bool host_app(const char *bundle_id, bool *is_hidden) { return app_state(running_with_bundle(bundle_id), is_hidden); }
+static bool host_hide(const char *bundle_id) { return hide_app(running_with_bundle(bundle_id)); }
+static bool host_unhide(const char *bundle_id) { return unhide_app(running_with_bundle(bundle_id)); }
+#endif
+
 /* a's name for people, "" when it has none or is not a running
    application */
 OUT_OF_LINE static char *app_name(id a)
@@ -1306,29 +1410,95 @@ OUT_OF_LINE static char *app_bundle(id a)
     return text_of([a bundleIdentifier], NULL);
 }
 
+static bool was_hidden(const char *bundle_id)
+{
+    size_t i;
+    for (i = 0; i < g_nhidden; i++)
+        if (strcmp(g_hidden[i], bundle_id) == 0) return true;
+    return false;
+}
+
+/* Hides every running host. Only an app it hid itself is recorded, for
+   cu_unhide_host to show again: one the user had hidden already stays
+   theirs, and stays hidden after the idle unhide and at exit. *hidden says
+   whether any host is hidden now, by either. */
 bool cu_hide_host(bool *hidden, cu_error *err)
 {
     @autoreleasepool {
+        size_t i;
         (void)err;
-        *hidden = g_host_bundle && *g_host_bundle && hide_app(running_with_bundle(g_host_bundle));
+        *hidden = false;
+        if (!g_hosts.n) return true;
+        pump(0.05);
+        for (i = 0; i < g_hosts.n; i++) {
+            const char *b = g_hosts.bundles[i];
+            bool already = false;
+            if (!host_app(b, &already)) continue;
+            if (was_hidden(b)) {
+                /* Hidden by the engine before: hidden again, and still its own to show. */
+                if (host_hide(b)) *hidden = true;
+                continue;
+            }
+            if (already) {
+                *hidden = true;
+                continue;
+            }
+            if (!host_hide(b)) continue;
+            *hidden = true;
+            g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
+            if (!g_hidden) abort();
+            g_hidden[g_nhidden++] = xstrdup(b);
+        }
         return true;
     }
 }
 
+/* Every app cu_hide_host hid, host or not by now: a tmux client that has
+   detached since still has its terminal hidden. */
 bool cu_unhide_host(cu_error *err)
 {
     @autoreleasepool {
+        size_t i;
         (void)err;
-        if (g_host_bundle && *g_host_bundle) unhide_app(running_with_bundle(g_host_bundle));
+        if (!g_nhidden) return true;
+        pump(0.05);
+        for (i = 0; i < g_nhidden; i++) {
+            host_unhide(g_hidden[i]);
+            free(g_hidden[i]);
+        }
+        free(g_hidden);
+        g_hidden = NULL;
+        g_nhidden = 0;
         return true;
     }
 }
 
+/* The names of the running hosts, joined: "A", "A and B", "A, B and C". */
 bool cu_host_display_name(char **name, cu_error *err)
 {
     @autoreleasepool {
+        char **names;
+        size_t i, k = 0, len = 1;
         (void)err;
-        *name = g_host_bundle && *g_host_bundle ? app_name(running_with_bundle(g_host_bundle)) : xstrdup("");
+        if (!g_hosts.n) {
+            *name = xstrdup("");
+            return true;
+        }
+        pump(0.05);
+        names = xmalloc(g_hosts.n * sizeof *names);
+        for (i = 0; i < g_hosts.n; i++) {
+            names[k] = app_name(running_with_bundle(g_hosts.bundles[i]));
+            if (*names[k]) len += strlen(names[k++]) + 5;
+            else free(names[k]);
+        }
+        *name = xmalloc(len);
+        (*name)[0] = 0;
+        for (i = 0; i < k; i++) {
+            if (i) strcat(*name, i + 1 == k ? " and " : ", ");
+            strcat(*name, names[i]);
+            free(names[i]);
+        }
+        free(names);
         return true;
     }
 }
@@ -1391,11 +1561,18 @@ static int64_t floordiv(int64_t x, int64_t y)
     return q;
 }
 
-/* Whether the running application with this pid is the host. */
+/* Whether the running application with this pid is a host. */
 OUT_OF_LINE static bool pid_is_host(pid_t pid)
 {
     NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-    return a && app_has_bundle(a, g_host_bundle);
+    char *bid;
+    size_t i;
+    bool host = false;
+    if (!a) return false;
+    bid = app_bundle(a);
+    for (i = 0; i < g_hosts.n && !host; i++) host = strcmp(bid, g_hosts.bundles[i]) == 0;
+    free(bid);
+    return host;
 }
 
 /* The topmost normal window holding the point, if it is the host's. Menus
@@ -1408,7 +1585,7 @@ bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err)
         CFIndex i, n;
         (void)err;
         *hit = false;
-        if (!g_host_bundle) return true;
+        if (!g_hosts.n) return true;
         raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
                                          kCGNullWindowID);
         n = raw ? CFArrayGetCount(raw) : 0;

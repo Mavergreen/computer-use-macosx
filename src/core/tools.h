@@ -36,6 +36,12 @@ typedef struct {
     shot_frame shot;            /* ... and this was its frame */
     bool has_shot_display;      /* a screenshot named its display in a note */
     uint32_t shot_display;      /* ... this one */
+    bool hosts_fresh;           /* cu_hosts was asked during this tool call */
+    const char *const *hosts;   /* ... and answered these (the backend's) */
+    size_t nhosts;
+    const char *host_reason;    /* ... and, with none, this (or NULL) */
+    bool notice_due;            /* a guard found no host during this call */
+    bool notice_given;          /* a reply has said so */
 } core_session;
 
 extern core_session g_session;
@@ -71,20 +77,28 @@ typedef struct {
 void out_image(tool_out *out, const char *base64);
 
 /* ---- The host terminal (tools.c) -------------------------------------------
-   The terminal hosting the client session must never receive the model's
-   input. Each guard returns false with err set when the backend fails, and
-   sets *blocked, with an isError item in out, when the input must not go
-   ahead. */
+   The apps hosting the client session (backend.h's cu_hosts) must never
+   receive the model's input. Each guard returns false with err set when the
+   backend fails, and sets *blocked, with an isError item in out, when the
+   input must not go ahead. The hosts are asked for once per tool call: core.c
+   clears g_session.hosts_fresh before each. */
 
-/* The host has keyboard focus. */
+/* Asks the backend for the hosts into g_session, unless it was asked during
+   this tool call. */
+bool hosts_refresh(cu_error *err);
+/* With no host, "No host app was found (REASON), so nothing is hidden or
+   guarded."; malloc'd. NULL when there is a host, or nothing to say. */
+char *host_notice(void);
+
+/* A host has keyboard focus. */
 bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err);
-/* The host's window is at the point, in global points. action names the
+/* A host's window is at the point, in global points. action names the
    input for the message ("Click"). */
 bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err);
-/* Hides the host. *appeared, if wanted: it was on screen and this call hid
-   it. */
+/* Hides the hosts. *appeared, if wanted: one was on screen and this call
+   hid it. */
 bool host_hide(bool *appeared, cu_error *err);
-/* The host's name for people, or its bundle id; malloc'd. */
+/* The hosts' names for people, or their bundle ids; malloc'd. */
 bool host_name(char **name, cu_error *err);
 /* The focus check, then the hide: what every input tool does first. */
 bool host_guard_input(tool_out *out, bool *blocked, cu_error *err);

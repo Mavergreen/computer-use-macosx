@@ -12,11 +12,17 @@
 /* backend.h and sys.h over a virtual clock, answering from a scenario's
    canned results and defaults.json, as fake_cu.py does for mcp_server.py. */
 
-/* Takes the scenario's canned results, listdir and host_bundle. Every
+/* Takes the scenario's canned results, listdir and hosts (fake_set_hosts). Every
    canned result and default must convert to its call's typed result; one
    that cannot is an error, naming the call. The values must outlive the
    run. */
 bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err);
+/* The hosts cu_hosts answers with, from o's "host_bundle" (a string, one
+   host, or null, none) or "host_bundles" (a list), and "host_reason", the
+   reason given when there is none. Without a reason, an empty set is one
+   the core says nothing about, as Python did not. o is a scenario, or an
+   input entry that changes the hosts from there on. */
+bool fake_set_hosts(yyjson_val *o, cu_error *err);
 /* The call log: an array of [name, {param: value}], in calls_doc. */
 yyjson_mut_doc *fake_calls_doc(void);
 yyjson_mut_val *fake_calls(void);

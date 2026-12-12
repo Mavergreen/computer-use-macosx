@@ -80,12 +80,12 @@ def lines(*msgs):
 
 
 class Server(object):
-    """The engine on pipes, with no host terminal it could hide."""
+    """The engine on pipes, with no host app it could hide: CU_MAVERICKS_HOST
+    turns the guard off, so the walk never finds the terminal running this."""
 
     def __init__(self, executable, work, name, extra_env=None, stdin=subprocess.PIPE, limit=30):
-        env = dict(os.environ, CU_MAVERICKS_LOG=os.path.join(work, name + ".log"))
-        for host_var in ("__CFBundleIdentifier", "TERM_PROGRAM"):
-            env.pop(host_var, None)
+        env = dict(os.environ, CU_MAVERICKS_LOG=os.path.join(work, name + ".log"),
+                   CU_MAVERICKS_HOST="none")
         env.update(extra_env or {})
         self.log = env["CU_MAVERICKS_LOG"]
         self.child = subprocess.Popen(
@@ -180,12 +180,17 @@ def check_idle(executable, work):
                  "params": {"name": "wait", "arguments": {"duration": 0}}})
     assert server.reply()["id"] == 2
     time.sleep(3)
-    idle = [l for l in server.log_text().splitlines() if " idle for 1s: " in l]
+    log = server.log_text().splitlines()
+    idle = [l for l in log if " idle for 1s: " in l]
+    off = [l for l in log if "CU_MAVERICKS_HOST" in l]
     server.child.stdin.close()
     rc, out, err = server.finish()
     assert rc == 0, "idle: exit {0}: {1}".format(rc, err)
     assert len(idle) == 1, "idle: the log shows {0} idle checks, not 1".format(len(idle))
     print("after 3 s idle the log shows the idle check: idle for " + idle[0].split(" idle for ", 1)[1])
+    assert len(off) == 1 and "turned off by CU_MAVERICKS_HOST=none" in off[0], \
+        "CU_MAVERICKS_HOST=none: the log shows {0!r}".format(off)
+    print("with CU_MAVERICKS_HOST=none the log says once: " + off[0].split(" ", 2)[2])
 
 
 def check_loop(executable):

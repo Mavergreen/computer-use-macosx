@@ -35,7 +35,8 @@ scenario, "@cx" and "@cy" (optionally with +N or -N) stand for the centre of
 the screenshot, and cursor_position is checked against the point mcp_server.py
 maps the mouse_move target to and back.
 
-TextEdit plays the hosting terminal (__CFBundleIdentifier). Stickies is the
+TextEdit plays the hosting terminal (CU_MAVERICKS_HOST for the native
+engine, __CFBundleIdentifier for Python's). Stickies is the
 target app. Both must not be running at the start; both are quit without
 saving at the end, Stickies' database is put back as it was, and the
 clipboard's text is restored.
@@ -511,7 +512,7 @@ def run(executable, scenario, work, shots, transcript):
     def record(label, value):
         transcript.append([label, norm.value(value)])
 
-    env = dict(os.environ, __CFBundleIdentifier=HOST,
+    env = dict(os.environ, __CFBundleIdentifier=HOST, CU_MAVERICKS_HOST=HOST,
                CU_MAVERICKS_LOG=os.path.join(work, "server.log"),
                CU_MAVERICKS_UNHIDE_IDLE=str(scenario["unhide_idle"]))
     servers = []

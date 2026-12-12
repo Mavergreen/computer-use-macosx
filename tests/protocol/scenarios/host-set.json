@@ -1,0 +1,21 @@
+{
+"host_bundles": ["com.apple.Terminal", "dev.mavergreen.iterm2.app"],
+"env": {},
+"listdir": {},
+"canned": {
+ "frontmost_bundle": ["dev.mavergreen.iterm2.app"],
+ "list_running_applications": [[{"bundleId": "com.apple.Terminal", "localizedName": "Terminal", "pid": 200, "isActive": false}, {"bundleId": "dev.mavergreen.iterm2.app", "localizedName": "iTerm2", "pid": 300, "isActive": true}]],
+ "list_window_locations": [[{"bundleId": "dev.mavergreen.iterm2.app", "ownerName": "iTerm2", "windowTitle": "zsh", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}], [{"bundleId": "dev.mavergreen.iterm2.app", "ownerName": "iTerm2", "windowTitle": "zsh", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}], [{"bundleId": "dev.mavergreen.iterm2.app", "ownerName": "iTerm2", "windowTitle": "zsh", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}]],
+ "hide_host": [{"hidden": true}, {"hidden": true}, {"hidden": true}],
+ "host_display_name": ["Terminal and iTerm2"]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"a\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}"
+],
+"exemptions": ["The host set: the fake answers cu_hosts with host_bundles and host_reason and logs no call for it; Python had one host, the first.", "Timing jitter: the 0.15 s recomposite sleep is virtual.", "JPEG bytes: placeholder base64."]
+}

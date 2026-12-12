@@ -70,8 +70,17 @@ typedef enum { CU_SCROLL_UP, CU_SCROLL_DOWN, CU_SCROLL_LEFT, CU_SCROLL_RIGHT } c
 
 /* Run once, before anything else. */
 void cu_backend_init(void);
-/* The bundle id of the terminal hosting this session, or NULL. */
-const char *cu_host_bundle(void);
+/* Refreshes and returns the hosts (sticky; see the spec). *reason is set,
+   and owned by the backend, when *n == 0.
+
+   The hosts are the GUI apps this session runs in: found by walking the
+   process tree (src/host_walk.h), through tmux to its attached clients, or
+   named by CU_MAVERICKS_HOST. The set is sticky: a detection in which every
+   query succeeded replaces it, and one in which any failed only adds to it.
+   *bundles and *reason stay valid until the next call. A NULL *reason with
+   no hosts means there is nothing to tell the client: only the protocol
+   tests' fake backend answers so, for recordings made before the notice. */
+bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_error *err);
 
 bool cu_list_displays(cu_display **out, size_t *count, cu_error *err);
 /* display_id NULL: the main display. */
@@ -101,14 +110,17 @@ bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *
 
 /* app: a display name or a bundle id. */
 bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err);
-/* hidden: whether the host is now hidden. */
+/* The host calls act on every host cu_hosts last returned.
+   hidden: whether any host is now hidden. */
 bool cu_hide_host(bool *hidden, cu_error *err);
+/* Unhides every app cu_hide_host hid, whether or not it is still a host. */
 bool cu_unhide_host(cu_error *err);
-/* The host's name for people, or "" when it has none. */
+/* The hosts' names for people, joined ("Terminal", "Terminal and iTerm2",
+   "A, B and C"), or "" when none has one. */
 bool cu_host_display_name(char **name, cu_error *err);
 /* The bundle id of the app with keyboard focus, or "" when unknown. */
 bool cu_frontmost_bundle(char **bundle_id, cu_error *err);
-/* hit: whether the topmost window at the point is the host's. */
+/* hit: whether the topmost window at the point is a host's. */
 bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err);
 /* The on-screen windows of those apps, front to back. */
 bool cu_list_window_locations(const char *const *bundle_ids, size_t n,

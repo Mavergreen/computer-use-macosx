@@ -22,10 +22,11 @@ nothing is asserted: it only prints, as for a server that is expected to
 get it wrong.
 
 An empty TextEdit document is the target, and Calculator plays the hosting
-terminal (__CFBundleIdentifier), so the server hides it while acting. Both
-must not be running at the start, so nobody's documents are touched; both are
-quit without saving at the end. Before each call that posts input, TextEdit
-must be frontmost with no modifier down (drive.py's desktop_ready).
+terminal (CU_MAVERICKS_HOST, or __CFBundleIdentifier for Python's engine),
+so the server hides it while acting. Both must not be running at the start,
+so nobody's documents are touched; both are quit without saving at the end.
+Before each call that posts input, TextEdit must be frontmost with no
+modifier down (drive.py's desktop_ready).
 
 Exits 0 when every case holds, 1 when one does not, and 77 when the desktop
 cannot be used (TextEdit or Calculator already running).
@@ -97,7 +98,7 @@ class Case(object):
 
 
 def start(executable, work, n):
-    env = dict(os.environ, __CFBundleIdentifier=HOST,
+    env = dict(os.environ, __CFBundleIdentifier=HOST, CU_MAVERICKS_HOST=HOST,
                CU_MAVERICKS_LOG=os.path.join(work, "server.log"))
     env.pop("TERM_PROGRAM", None)
     server = drive.Server(executable, work, env, os.path.join(work, "server-{0}.stderr".format(n)))

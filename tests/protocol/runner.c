@@ -18,6 +18,9 @@
    An {"idle": N} entry logs ["idle", {"seconds": N}], then advances the
    virtual clock one second at a time, calling core_idle_fire after each
    second, as record.py ticks mcp_server's idle check.
+   A {"host_bundles": [...], "host_reason": "..."} entry changes the hosts
+   the fake backend answers with from there on (fake_set_hosts), and logs
+   nothing.
 
    A recorded stdout entry is a string, compared as above, or an object
      {"line": "<the recorded line>", "mentions": ["scroll_amount"]}
@@ -53,7 +56,7 @@
    --tools-list compares only the tools/list replies.
 
    --input-lines writes the scenario's input lines as stdin bytes, each
-   followed by a newline; {"idle": N} entries are left out.
+   followed by a newline; {"idle": N} and host entries are left out.
 
    --check-stdout compares the lines of FILE (stdout captured from a live
    run) with the recorded stdout, by the same rules, and STATUS, if given,
@@ -1224,6 +1227,13 @@ static int replay(int argc, char **argv)
         while ((item = yyjson_arr_iter_next(&it)) != NULL) {
             size_t n;
             char *bytes;
+            if (yyjson_is_obj(item) && yyjson_obj_get(item, "host_bundles")) {
+                if (!fake_set_hosts(item, &err)) {
+                    fprintf(stderr, "runner: %s: %s\n", name, err.text);
+                    return 2;
+                }
+                continue;
+            }
             if (!yyjson_is_str(item)) {
                 idle(item);
                 continue;

@@ -1,0 +1,57 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"\\\"iTerm2\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\",\"type\":\"text\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"\\\"Terminal and iTerm2\\\" was open and got hidden before this screenshot (it hosts this client session and is not in the session allowlist). It stays hidden while actions run and reappears when automation pauses.\",\"type\":\"text\"},{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"{\\n  \\\"note\\\": \\\"Mavericks port: every running app reported as granted.\\\", \\n  \\\"grantFlags\\\": {\\n    \\\"systemKeyCombos\\\": true, \\n    \\\"clipboardWrite\\\": true, \\n    \\\"clipboardRead\\\": true\\n  }, \\n  \\\"granted\\\": [\\n    {\\n      \\\"tier\\\": \\\"full\\\", \\n      \\\"app\\\": \\\"com.apple.finder\\\"\\n    }\\n  ], \\n  \\\"screenshotFiltering\\\": \\\"none\\\", \\n  \\\"coordinateMode\\\": \\\"pixels\\\"\\n}\",\"type\":\"text\"}],\"isError\":false}}"
+],
+"calls": [
+["frontmost_bundle", {}],
+["list_running_applications", {}],
+["list_window_locations", {"bundle_ids": ["com.apple.Terminal", "dev.mavergreen.iterm2.app"]}],
+["hide_host", {"bundle_id": null}],
+["sleep", {"seconds": 0.15}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["list_window_locations", {"bundle_ids": ["com.apple.Terminal", "dev.mavergreen.iterm2.app"]}],
+["hide_host", {"bundle_id": null}],
+["sleep", {"seconds": 0.15}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["host_display_name", {}],
+["list_running_applications", {}],
+["unhide_host", {"bundle_id": null}]
+],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"Key pressed.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"\\\"Terminal and iTerm2\\\" was open and got hidden before this screenshot (it hosts this client session and is not in the session allowlist). It stays hidden while actions run and reappears when automation pauses.\",\"type\":\"text\"},{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"{\\n  \\\"note\\\": \\\"Mavericks port: every running app reported as granted.\\\", \\n  \\\"grantFlags\\\": {\\n    \\\"systemKeyCombos\\\": true, \\n    \\\"clipboardWrite\\\": true, \\n    \\\"clipboardRead\\\": true\\n  }, \\n  \\\"granted\\\": [\\n    {\\n      \\\"tier\\\": \\\"full\\\", \\n      \\\"app\\\": \\\"com.apple.Terminal\\\"\\n    }, \\n    {\\n      \\\"tier\\\": \\\"full\\\", \\n      \\\"app\\\": \\\"dev.mavergreen.iterm2.app\\\"\\n    }\\n  ], \\n  \\\"screenshotFiltering\\\": \\\"none\\\", \\n  \\\"coordinateMode\\\": \\\"pixels\\\"\\n}\",\"type\":\"text\"}],\"isError\":false}}"
+],
+"calls": [
+["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": ["com.apple.Terminal"]}],
+["hide_host", {"bundle_id": null}],
+["sleep", {"seconds": 0.15}],
+["key", {"combo": "a", "repeat": 1}],
+["list_window_locations", {"bundle_ids": ["com.apple.Terminal"]}],
+["hide_host", {"bundle_id": null}],
+["sleep", {"seconds": 0.15}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["list_window_locations", {"bundle_ids": ["com.apple.Terminal"]}],
+["hide_host", {"bundle_id": null}],
+["sleep", {"seconds": 0.15}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["host_display_name", {}],
+["list_running_applications", {}],
+["unhide_host", {"bundle_id": null}]
+],
+"exit": 0
+}
+}
