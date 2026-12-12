@@ -18,6 +18,8 @@
  "middle_click": null,
  "mouse_move": null,
  "open_application": {"launched": true, "activated": true},
+ "panel_close": null,
+ "panel_open": null,
  "parse_modifiers": 0,
  "read_clipboard": "",
  "resolve_app": null,

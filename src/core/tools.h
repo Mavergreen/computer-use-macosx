@@ -14,6 +14,7 @@
 
 #include "args.h"
 #include "error.h"
+#include "text.h"
 
 /* The last full screenshot, which coordinates in requests refer to. */
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
     const char *host_reason;    /* ... and, with none, this (or NULL) */
     bool notice_due;            /* a guard found no host during this call */
     bool notice_given;          /* a reply has said so */
+    bool guarded;               /* a host guard ran during this call */
+    bool off_notice_given;      /* a guarded call's reply has said approvals are off */
     char *client_name;          /* clientInfo.name at initialize, or "unknown client" (malloc'd) */
     bool client_elicits;        /* initialize announced capabilities.elicitation */
 } core_session;
@@ -77,6 +80,12 @@ typedef struct {
 
 /* An image item: base64 JPEG data. */
 void out_image(tool_out *out, const char *base64);
+
+/* JSON inside a text result, as request_access and list_granted_applications
+   lay it out: ", " and ": " between items, ASCII only. json_value is false
+   when v is nested more than TEXT_MAX_DEPTH levels deep. */
+void json_string(text *t, const char *s, size_t n);
+bool json_value(text *t, yyjson_val *v, int depth);
 
 /* ---- The host terminal (tools.c) -------------------------------------------
    The apps hosting the client session (backend.h's cu_hosts) must never

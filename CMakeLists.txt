@@ -45,6 +45,7 @@ install(FILES "${CU_YYJSON_SOURCE_DIR}/LICENSE" DESTINATION share/doc/computer-u
 add_executable(computer-use-macosx
   src/main.c
   src/core/apps.c
+  src/core/approval.c
   src/core/args.c
   src/core/batch.c
   src/core/capture.c

@@ -7,8 +7,9 @@
      a read source. Anything else (a regular file) is drained by reads on
      main-queue callbacks instead, because kqueue reports no end of file
      for it.
-   - A timer, re-armed from core_idle_deadline after each read and each
-     firing, runs core_idle_fire.
+   - A timer, re-armed from core_deadline after each read and each
+     firing, runs core_timer_fire: the idle unhide, and an approval's
+     timeout while the loop waits for the person.
    - A stop signal (SIGTERM, SIGHUP or SIGINT) ends the session when the
      main queue is free.
 
@@ -39,7 +40,7 @@
 #define TIMER_LEEWAY (10 * NSEC_PER_MSEC)
 
 static loop_lines g_lines;
-static dispatch_source_t g_input, g_wake, g_idle, g_signals[3];
+static dispatch_source_t g_input, g_wake, g_timer, g_signals[3];
 
 static void finish(int status)
 {
@@ -48,26 +49,26 @@ static void finish(int status)
     exit(status);
 }
 
-/* The idle timer, set for core_idle_deadline or for good. */
-static void arm_idle(void)
+/* The timer, set for core_deadline or for good. */
+static void arm_timer(void)
 {
-    double deadline = core_idle_deadline(), wait;
+    double deadline = core_deadline(), wait;
     if (!(deadline > 0)) {
-        dispatch_source_set_timer(g_idle, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, TIMER_LEEWAY);
+        dispatch_source_set_timer(g_timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, TIMER_LEEWAY);
         return;
     }
     wait = deadline - sys_now() + 0.001;   /* a little past it, so it has passed */
     if (!(wait > 0)) wait = 0;
     if (wait > MAX_WAIT) wait = MAX_WAIT;
-    dispatch_source_set_timer(g_idle, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
+    dispatch_source_set_timer(g_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
                               DISPATCH_TIME_FOREVER, TIMER_LEEWAY);
 }
 
-static void on_idle(void *unused)
+static void on_timer(void *unused)
 {
     (void)unused;
-    core_idle_fire();
-    arm_idle();
+    core_timer_fire();
+    arm_timer();
 }
 
 /* One read of fd 0, and the lines it completes. */
@@ -92,7 +93,7 @@ static void read_input(void)
     loop_lines_added(&g_lines, (size_t)got);
     while (!loop_stopping() && loop_lines_next(&g_lines, &line, &n)) core_handle_line(line, n);
     if (loop_stopping()) finish(0);
-    arm_idle();
+    arm_timer();
 }
 
 static void on_input(void *unused)
@@ -150,10 +151,10 @@ int loop_gcd_run(void)
         dispatch_source_set_event_handler_f(g_signals[i], on_signal);
         dispatch_resume(g_signals[i]);
     }
-    g_idle = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, main_q);
-    dispatch_source_set_event_handler_f(g_idle, on_idle);
-    arm_idle();
-    dispatch_resume(g_idle);
+    g_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, main_q);
+    dispatch_source_set_event_handler_f(g_timer, on_timer);
+    arm_timer();
+    dispatch_resume(g_timer);
     if (input_watchable()) {
         g_input = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, 0, 0, main_q);
         dispatch_source_set_event_handler_f(g_input, on_input);

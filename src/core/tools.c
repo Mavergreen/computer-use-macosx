@@ -9,6 +9,7 @@
 
 #include "../backend.h"
 #include "../sys.h"
+#include "approval.h"
 #include "args.h"
 #include "text.h"
 #include "tools.h"
@@ -20,7 +21,7 @@
    text, laid out as clients have always seen it: ", " and ": " between
    items, ASCII only, and floats in their shortest form ("1e+16"). */
 
-static void json_string(text *t, const char *s, size_t n)
+void json_string(text *t, const char *s, size_t n)
 {
     size_t i = 0;
     text_put(t, "\"", 1);
@@ -51,7 +52,7 @@ static void json_string(text *t, const char *s, size_t n)
 
 /* Values nested deeper than TEXT_MAX_DEPTH are refused rather than written,
    so that the recursion stays well inside the stack. */
-static bool json_value(text *t, yyjson_val *v, int depth)
+bool json_value(text *t, yyjson_val *v, int depth)
 {
     yyjson_val *item, *key;
     yyjson_arr_iter ai;
@@ -153,6 +154,7 @@ bool hosts_refresh(cu_error *err)
 static bool guarded_hosts(size_t *n, cu_error *err)
 {
     if (!hosts_refresh(err)) return false;
+    g_session.guarded = true;
     *n = g_session.nhosts;
     if (!*n && g_session.host_reason && !g_session.notice_given) g_session.notice_due = true;
     return true;
@@ -311,64 +313,10 @@ bool release_held_button(cu_error *err)
 
 /* ---- The tools ------------------------------------------------------------ */
 
+/* Answers from the grants, or asks the person (approval.h). */
 static bool t_request_access(yyjson_val *args, tool_out *out, cu_error *err)
 {
-    yyjson_val *apps = arg_get(args, "apps"), *item;
-    yyjson_arr_iter ai;
-    yyjson_obj_iter oi;
-    text t = { NULL, 0, 0 };
-    bool first = true;
-    size_t i, start;
-    text note = { NULL, 0, 0 };
-    char *notice;
-    if (!hosts_refresh(err)) return false;
-    notice = host_notice();
-    text_puts(&note, "Mavericks port: no per-app enforcement; all apps auto-granted.");
-    if (notice) text_putf(&note, " %s", notice);
-    free(notice);
-    text_puts(&t, "{\"note\": ");
-    json_string(&t, note.s, note.n);
-    free(note.s);
-    text_puts(&t, ", \"granted\": [");
-#define GRANT(write)                                    \
-    do {                                                \
-        if (!first) text_puts(&t, ", ");                    \
-        first = false;                                  \
-        text_puts(&t, "{\"tier\": \"full\", \"app\": ");    \
-        if (!(write)) goto too_deep;                    \
-        text_puts(&t, "}");                                 \
-    } while (0)
-    if (apps && value_truthy(apps)) {
-        if (yyjson_is_arr(apps)) {
-            yyjson_arr_iter_init(apps, &ai);
-            while ((item = yyjson_arr_iter_next(&ai)) != NULL) GRANT(json_value(&t, item, 1));
-        } else if (yyjson_is_obj(apps)) {
-            yyjson_obj_iter_init(apps, &oi);
-            while ((item = yyjson_obj_iter_next(&oi)) != NULL) GRANT(json_value(&t, item, 1));
-        } else if (yyjson_is_str(apps)) {
-            /* One app per character, as a string has always been read. */
-            const char *s = yyjson_get_str(apps);
-            size_t n = yyjson_get_len(apps);
-            for (i = 0; i < n;) {
-                start = i;
-                utf8_next(s, n, &i);
-                GRANT((json_string(&t, s + start, i - start), true));
-            }
-        } else {
-            free(t.s);
-            cu_error_set(err, "apps must be a list of application names");
-            return false;
-        }
-    }
-#undef GRANT
-    text_puts(&t, "], \"screenshotFiltering\": \"none\", \"denied\": []}");
-    out_text(out, t.s);
-    free(t.s);
-    return true;
-too_deep:
-    free(t.s);
-    cu_error_set(err, "apps is nested more than %d levels deep", TEXT_MAX_DEPTH);
-    return false;
+    return approval_request_access(args, out, err);
 }
 
 /* What type types: a string as it is. A list types its leading items that

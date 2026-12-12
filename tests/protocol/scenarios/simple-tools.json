@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_APPS": "ab,\u00e9"},
 "listdir": {
  "/Applications": ["Zed.app", "a.app", "A\"B.app", "C\\D.app", ".app", "Tab\there.app", "notes.txt", "Mail.app"],
  "/Applications/Utilities": ["Terminal.app", "Mail.app", "A\"B.app"],

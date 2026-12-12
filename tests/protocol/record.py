@@ -33,6 +33,9 @@ Scenario format (tests/protocol/scenarios/*.json):
                select() loop's 1.0 s timeout does. The marker shows which
                idle stretch an unhide_host call happened in.
   exemptions   free text, mirrored in tests/PARITY.md.
+  engine_only  true for a scenario of what Python never did (asking the
+               person about apps): protocol-record-test.sh skips it, and
+               this script refuses it.
 
 Recording rules:
   - time.time is a virtual clock starting at 1000.0; time.sleep records
@@ -134,9 +137,12 @@ def main(argv):
     with open(scenario_path) as f:
         scenario = json.load(f)
     unknown = set(scenario) - set(["host_bundle", "host_bundles", "host_reason", "env", "listdir", "canned",
-                                 "input", "exemptions"])
+                                 "input", "exemptions", "engine_only"])
     if unknown:
         sys.stderr.write("record.py: unknown scenario keys: %s\n" % sorted(unknown))
+        return 2
+    if scenario.get("engine_only"):
+        sys.stderr.write("record.py: %s is engine_only: Python has nothing to record\n" % scenario_path)
         return 2
 
     sys.dont_write_bytecode = True

@@ -167,6 +167,15 @@ re-expected it. The departures are:
   valid UTF-8, and cuts text only at character boundaries. If a reply still
   cannot be written, which only running out of memory can cause, the
   request gets a JSON-RPC error -32603; no test reaches that.
+- `request_access` asks the person about each app it has not decided
+  (`src/core/approval.h`), so it answers with real grants: each name resolved
+  to its bundle id, `granted` with every grant so far at its tier, `denied`
+  with this call's denials and their reasons, and `"screenshotFiltering":
+  "hide"`; a name that is not a string is denied, `apps` as one string is one
+  name, and `apps` as an object is refused (`host-none`, `malformed`,
+  `simple-tools`, `tools-basic`, `unicode`, which now set
+  `CU_MAVERICKS_APPS`, and `tools-basic` `CU_MAVERICKS_GRANTS`, so that
+  nothing is asked).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
@@ -174,6 +183,10 @@ error. Scenarios whose canned results did not convert were changed and
 re-recorded, as their commit lists. Display geometry is integral: a display's
 origin, size and pixel size are whole numbers, as the window server reports
 them, so `coords`' display at origin 0.5 became 0.
+
+## Engine-only scenarios
+
+A scenario with `"engine_only": true` (the `approval-*` and `approvals-off` scenarios) covers what Python never did, asking the person about apps, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
 
 ## Text arguments
 
@@ -244,7 +257,7 @@ Each scenario's `exemptions` field repeats the rows that touch it.
   3-byte form, and sends an input line as `record.py` does: U+DC80–U+DCFF as
   raw bytes, and each other UTF-16 unit as UTF-8 on its own.
 - An `{"idle": N}` input advances the virtual clock one second at a time and
-  calls `core_idle_fire` after each, as `record.py` calls Python's idle tick.
+  calls `core_timer_fire` after each, as `record.py` calls Python's idle tick.
 
 ## Live runs
 

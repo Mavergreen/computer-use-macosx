@@ -30,6 +30,11 @@ yyjson_mut_val *fake_calls(void);
 void fake_append_call(const char *name, yyjson_mut_val *params);
 /* Also write each call to f, one JSON array per line, as it is made. */
 void fake_stream_calls(FILE *f);
+/* The person answers the panel: v is a list of booleans, one per app and
+   then one per flag of the open panel, or "deny". The panel's done runs;
+   with no panel open, nothing happens. False, with err set, when v is
+   neither or has the wrong length. */
+bool fake_panel_answer(yyjson_val *v, cu_error *err);
 void fake_advance(double seconds);
 double fake_now(void);
 

@@ -8,6 +8,7 @@
 
 #include "../backend.h"
 #include "../sys.h"
+#include "approval.h"
 #include "args.h"
 #include "core.h"
 #include "grants.h"
@@ -74,6 +75,7 @@ void core_init(const core_env *env)
     /* The hosts are found at startup too; the backend logs what it found. */
     if (!hosts_refresh(&err)) sys_log("finding the host apps failed: %s", err.text);
     grants_init(env);
+    approval_init(env->approval_timeout);
     tools_init();
 }
 
@@ -420,7 +422,28 @@ static void initialize(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *par
     yyjson_mut_obj_add_str(doc, info, "version", "0.5.0");
 }
 
-static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *params)
+/* A message the server sends on its own (approval.h). */
+void core_write(yyjson_mut_doc *doc) { send(doc, NULL); }
+
+void core_answer(yyjson_val *id, const char *text, size_t n)
+{
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *result, *item;
+    if (!doc) abort();
+    result = yyjson_mut_obj_add_obj(doc, reply(doc, id), "result");
+    item = yyjson_mut_obj(doc);
+    yyjson_mut_obj_add_str(doc, item, "type", "text");
+    yyjson_mut_obj_add_strncpy(doc, item, "text", text, n);
+    yyjson_mut_arr_append(yyjson_mut_obj_add_arr(doc, result, "content"), item);
+    yyjson_mut_obj_add_bool(doc, result, "isError", false);
+    g_session.last_activity = sys_now();
+    send(doc, id);
+    yyjson_mut_doc_free(doc);
+}
+
+/* Runs the tool into msg's result. False when the call is not to be
+   answered now: it started an approval, which answers it later. */
+static bool call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *id, yyjson_val *params)
 {
     yyjson_val *name = arg_get(params, "name"), *args = arg_get(params, "arguments");
     const tool_def *tool = NULL;
@@ -436,11 +459,14 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
     g_session.idle_pending = true;
     g_session.hosts_fresh = false;
     g_session.notice_due = false;
+    g_session.guarded = false;
     err.text[0] = 0;
     if (!tool) {
         char *s = name && value_truthy(name) ? shown(name) : NULL;
         out_error(&out, "unknown tool: %s", s ? s : "");
         free(s);
+    } else if (approval_pending()) {
+        out_error(&out, "%s: waiting for the person to approve apps", tool->name);
     } else if (args && !yyjson_is_obj(args) && tools_takes_args(tool)) {
         out_error(&out, "%s: arguments must be an object", tool->name);
     } else if (!still_going(&err) || !tool->run(yyjson_is_obj(args) ? args : NULL, &out, &err)) {
@@ -448,7 +474,13 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
         yyjson_mut_arr_clear(out.content);
         out_error(&out, "%s: %s", tool->name, err.text);
     }
-    /* The first guarded call that finds no host says so, once a session. */
+    if (approval_adopt(id)) return false;
+    /* The first guarded call says that approvals are off, and the first
+       that finds no host says so, each once a session. */
+    if (g_session.guarded && grants_off() && !g_session.off_notice_given && !sys_stopping()) {
+        out_text(&out, APPROVALS_OFF_NOTICE);
+        g_session.off_notice_given = true;
+    }
     if (g_session.notice_due && !sys_stopping()) {
         char *notice = host_notice();
         if (notice) out_text(&out, notice);
@@ -457,6 +489,7 @@ static void call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *para
     }
     g_session.last_activity = sys_now();
     yyjson_mut_obj_add_bool(doc, result, "isError", out.is_error);
+    return true;
 }
 
 void core_handle_line(const char *line, size_t len)
@@ -485,7 +518,12 @@ void core_handle_line(const char *line, size_t len)
     if (!yyjson_is_obj(params)) params = NULL;
     doc = yyjson_mut_doc_new(NULL);
     if (!doc) abort();
-    if (is(method, "initialize")) {
+    if (!method && id && (yyjson_obj_get(root, "result") || yyjson_obj_get(root, "error"))) {
+        /* A response to a request of ours: only an elicitation is ever sent. */
+        approval_response(root);
+    } else if (is(method, "notifications/cancelled")) {
+        approval_cancelled(params);
+    } else if (is(method, "initialize")) {
         note_client(params);
         initialize(doc, reply(doc, id), params);
         send(doc, id);
@@ -496,8 +534,7 @@ void core_handle_line(const char *line, size_t len)
         yyjson_mut_obj_add_val(doc, yyjson_mut_obj_add_obj(doc, msg, "result"), "tools", tools_list(doc));
         send(doc, id);
     } else if (is(method, "tools/call")) {
-        call_tool(doc, reply(doc, id), params);
-        send(doc, id);
+        if (call_tool(doc, reply(doc, id), id, params)) send(doc, id);
     } else if (is(method, "ping")) {
         yyjson_mut_obj_add_obj(doc, reply(doc, id), "result");
         send(doc, id);
@@ -524,7 +561,7 @@ void core_handle_line(const char *line, size_t len)
 
 /* ---- Idle and exit -------------------------------------------------------- */
 
-double core_idle_deadline(void)
+static double idle_deadline(void)
 {
     double deadline;
     if (!g_session.idle_pending) return 0;
@@ -532,7 +569,15 @@ double core_idle_deadline(void)
     return isfinite(deadline) ? deadline : 0;
 }
 
-void core_idle_fire(void)
+double core_deadline(void)
+{
+    double idle = idle_deadline(), approval = approval_deadline();
+    if (!(idle > 0)) return approval;
+    if (!(approval > 0)) return idle;
+    return approval < idle ? approval : idle;
+}
+
+static void idle_fire(void)
 {
     cu_error err;
     if (!g_session.idle_pending) return;
@@ -549,9 +594,16 @@ void core_idle_fire(void)
     }
 }
 
+void core_timer_fire(void)
+{
+    idle_fire();
+    approval_fire();
+}
+
 void core_shutdown(void)
 {
     cu_error err;
+    approval_withdraw();
     if (!g_session.we_hid) return;
     if (!cu_unhide_host(&err)) sys_log("unhide at exit failed: %s", err.text);
     g_session.we_hid = false;

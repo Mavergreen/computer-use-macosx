@@ -17,8 +17,14 @@
    Exit status: 0 match, 1 mismatch, 2 usage or I/O error.
 
    An {"idle": N} entry logs ["idle", {"seconds": N}], then advances the
-   virtual clock one second at a time, calling core_idle_fire after each
+   virtual clock one second at a time, calling core_timer_fire after each
    second, as record.py ticks mcp_server's idle check.
+   A {"panel": [true, false, ...]} entry answers the fake panel as the
+   person would, each app and then each flag allowed or not, and
+   {"panel": "deny"} presses its "Deny" (fake_panel_answer). Neither logs
+   anything, and with no panel open, as after the elicitation won, nothing
+   happens. Server-to-client messages (elicitation/create,
+   notifications/cancelled) are stdout lines like replies.
    A {"host_bundles": [...], "host_reason": "..."} entry changes the hosts
    the fake backend answers with from there on (fake_set_hosts), and logs
    nothing.
@@ -62,7 +68,7 @@
    reexpect.sh turns that into a new expected file.
 
    --input-lines writes the scenario's input lines as stdin bytes, each
-   followed by a newline; {"idle": N} and host entries are left out.
+   followed by a newline; {"idle": N}, host and panel entries are left out.
 
    --check-stdout compares the lines of FILE (stdout captured from a live
    run) with the recorded stdout, by the same rules, and STATUS, if given,
@@ -1196,7 +1202,7 @@ static void idle(yyjson_val *marker)
     fake_append_call("idle", p);
     for (i = 0; i < yyjson_get_uint(n); i++) {
         fake_advance(1.0);
-        core_idle_fire();
+        core_timer_fire();
     }
 }
 
@@ -1292,6 +1298,13 @@ static int replay(int argc, char **argv)
             char *bytes;
             if (yyjson_is_obj(item) && yyjson_obj_get(item, "host_bundles")) {
                 if (!fake_set_hosts(item, &err)) {
+                    fprintf(stderr, "runner: %s: %s\n", name, err.text);
+                    return 2;
+                }
+                continue;
+            }
+            if (yyjson_is_obj(item) && yyjson_obj_get(item, "panel")) {
+                if (!fake_panel_answer(yyjson_obj_get(item, "panel"), &err)) {
                     fprintf(stderr, "runner: %s: %s\n", name, err.text);
                     return 2;
                 }

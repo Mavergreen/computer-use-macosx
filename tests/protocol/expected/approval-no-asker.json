@@ -1,0 +1,18 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.apple.TextEdit\\\", \\\"reason\\\": \\\"no way to ask: no window server session\\\"}]}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": []}\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["list_running_applications", {}],
+["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 1}],
+["resolve_app", {"name": "TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["list_running_applications", {}],
+["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 1}]
+],
+"exit": 0
+}

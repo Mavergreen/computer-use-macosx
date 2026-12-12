@@ -34,9 +34,15 @@ git -C "$repo" show "$sha:src/mcp_server.py" > "$tmp/src/mcp_server.py"
 
 status=0
 count=0
+skipped=0
 for s in "$repo"/tests/protocol/scenarios/*.json; do
   [ -f "$s" ] || continue
   name="$(basename "$s")"
+  # spec: tests/PARITY.md "Engine-only scenarios": asking the person is new, so Python has nothing to compare
+  if grep -q '^"engine_only": true,$' "$s"; then
+    skipped=$((skipped + 1))
+    continue
+  fi
   count=$((count + 1))
   if ! PYTHONHASHSEED=0 "$py" "$repo/tests/protocol/record.py" "$tmp/src" "$s" "$tmp/out/$name"; then
     echo "FAIL $name: recording failed" >&2
@@ -59,5 +65,5 @@ for e in "$repo"/tests/protocol/expected/*.json; do
   }
 done
 [ "$count" -gt 0 ] || { echo "FAIL: no scenarios" >&2; status=1; }
-[ "$status" -eq 0 ] && echo "PASS: $count scenarios match the Python engine at $sha"
+[ "$status" -eq 0 ] && echo "PASS: $count scenarios match the Python engine at $sha ($skipped engine-only skipped)"
 exit "$status"

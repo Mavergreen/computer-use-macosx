@@ -7,7 +7,8 @@
    cannot is a load error. read_clipboard with nothing canned returns the
    last text written, and wait and hold_key advance the virtual clock.
    resolve_app's default, null, is a rule rather than a result: see
-   conv_matches.
+   conv_matches. panel_open keeps its done for fake_panel_answer, and
+   panel_close is logged only while a panel is open.
 
    The clock half of sys.h is fake_clock.c. */
 
@@ -453,7 +454,7 @@ static bool check(const char *name, yyjson_val *v, cu_error *err)
                                          "triple_click", "hold_key", "key", "left_click_drag",
                                          "left_mouse_down", "left_mouse_up", "mouse_move",
                                          "scroll_directional", "type_text", "wait", "write_clipboard",
-                                         NULL };
+                                         "panel_open", "panel_close", NULL };
     static const char *const strings[] = { "frontmost_bundle", "host_display_name", "read_clipboard",
                                            "write_jpeg_to_disk", NULL };
     for (i = 0; voids[i]; i++)
@@ -545,6 +546,11 @@ static char *g_host_reason;
 static char *g_clipboard;
 static size_t g_clipboard_len;
 static double g_clock = 1000.0;
+/* The open panel: its done and ctx, and how many answers it takes. */
+static bool g_panel_open;
+static cu_panel_done g_panel_done;
+static void *g_panel_ctx;
+static size_t g_panel_answers;
 
 static void hosts_free(void)
 {
@@ -611,6 +617,7 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     yyjson_mut_doc_set_root(g_doc, g_calls);
     memset(g_used, 0, sizeof g_used);
     g_clock = 1000.0;
+    g_panel_open = false;
 
     yyjson_obj_iter_init(defaults, &it);
     while ((key = yyjson_obj_iter_next(&it)) != NULL) {
@@ -1006,6 +1013,73 @@ bool cu_wait(int64_t ms, cu_error *err)
     p_int(p, "ms", ms);
     if (!call_void("wait", p, err)) return false;
     fake_advance((ms > 0 ? (double)ms : 0.0) / 1000.0);
+    return true;
+}
+
+bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err)
+{
+    yyjson_mut_val *p = params(), *apps = yyjson_mut_arr(g_doc), *flags = yyjson_mut_arr(g_doc);
+    yyjson_val *v;
+    bool canned;
+    size_t i;
+    for (i = 0; i < ask->napps; i++) yyjson_mut_arr_add_strcpy(g_doc, apps, ask->apps[i].bundle_id);
+    for (i = 0; i < ask->nflags; i++) yyjson_mut_arr_add_strcpy(g_doc, flags, ask->flags[i]);
+    yyjson_mut_obj_add_val(g_doc, p, "apps", apps);
+    yyjson_mut_obj_add_val(g_doc, p, "flags", flags);
+    yyjson_mut_obj_add_uint(g_doc, p, "hide_count", ask->hide_count);
+    if (!take("panel_open", p, &v, &canned, err) || !conv_void(v, err)) return false;
+    g_panel_open = true;
+    g_panel_done = done;
+    g_panel_ctx = ctx;
+    g_panel_answers = ask->napps + ask->nflags;
+    return true;
+}
+
+void cu_panel_close(void)
+{
+    yyjson_val *v;
+    bool canned;
+    cu_error ignored;
+    if (!g_panel_open) return;
+    g_panel_open = false;
+    take("panel_close", params(), &v, &canned, &ignored);
+}
+
+bool fake_panel_answer(yyjson_val *v, cu_error *err)
+{
+    bool *allow = NULL;
+    yyjson_val *item;
+    yyjson_arr_iter it;
+    size_t i = 0;
+    if (yyjson_is_arr(v)) {
+        allow = malloc((yyjson_arr_size(v) + 1) * sizeof *allow);
+        if (!allow) abort();
+        yyjson_arr_iter_init(v, &it);
+        while ((item = yyjson_arr_iter_next(&it)) != NULL) {
+            if (!yyjson_is_bool(item)) {
+                free(allow);
+                cu_error_set(err, "a panel answer must be a list of true and false, or \"deny\"");
+                return false;
+            }
+            allow[i++] = yyjson_get_bool(item);
+        }
+    } else if (!(yyjson_is_str(v) && strcmp(yyjson_get_str(v), "deny") == 0)) {
+        cu_error_set(err, "a panel answer must be a list of true and false, or \"deny\"");
+        return false;
+    }
+    if (!g_panel_open) {
+        free(allow);
+        return true;
+    }
+    if (allow && i != g_panel_answers) {
+        free(allow);
+        cu_error_set(err, "the panel asks %lu question(s), but the answer has %lu",
+                     (unsigned long)g_panel_answers, (unsigned long)i);
+        return false;
+    }
+    g_panel_open = false;
+    g_panel_done(allow, g_panel_ctx);
+    free(allow);
     return true;
 }
 

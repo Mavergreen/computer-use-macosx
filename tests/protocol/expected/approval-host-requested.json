@@ -1,0 +1,22 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.example.Host\\\", \\\"reason\\\": \\\"it runs this session\\\"}]}\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "com.example.Host"}],
+["app_tier", {"bundle_id": "com.example.Host"}],
+["resolve_app", {"name": "com.example.Host"}]
+],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.example.Host\\\", \\\"reason\\\": \\\"it runs this session\\\"}]}\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "com.example.Host"}]
+],
+"exit": 0
+}
+}

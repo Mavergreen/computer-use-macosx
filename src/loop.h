@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /* The core's main loops (src/core/core.h). Each reads lines from its input,
-   runs the idle unhide when core_idle_deadline passes, and stops on end of
+   calls core_timer_fire when core_deadline passes, and stops on end of
    input or on SIGTERM, SIGHUP or SIGINT. Either way it calls core_shutdown
    and ends with status 0; a read error ends it with 1. Call core_init
    first. */

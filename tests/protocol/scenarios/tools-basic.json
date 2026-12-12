@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_APPS": "Safari,com.apple.TextEdit", "CU_MAVERICKS_GRANTS": "clipboardRead"},
 "listdir": {},
 "canned": {
  "parse_modifiers": [0, 0, 0, 0, 131072],

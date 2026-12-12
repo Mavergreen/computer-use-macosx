@@ -1986,6 +1986,21 @@ bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_er
     return true;
 }
 
+/* ---- The approval panel ------------------------------------------------------
+   Not built yet: until it is, a client that cannot elicit has no way to ask,
+   and request_access denies the apps for that call. */
+
+bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err)
+{
+    (void)ask;
+    (void)done;
+    (void)ctx;
+    cu_error_set(err, "the desktop panel is not built yet");
+    return false;
+}
+
+void cu_panel_close(void) {}
+
 /* ---- Clipboard and waiting -------------------------------------------------- */
 
 bool cu_read_clipboard(char **text, size_t *len, cu_error *err)

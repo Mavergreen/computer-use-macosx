@@ -247,7 +247,7 @@ def wait(ms):
 
 
 # The app-approval calls of the native engine's backend (src/backend.h's
-# cu_resolve_app and cu_app_tier). The Python engine never calls them; they
+# cu_resolve_app, cu_app_tier, cu_panel_open and cu_panel_close). The Python engine never calls them; they
 # are here so that the names in defaults.json and the recordings' calls stay
 # the same in both fakes.
 
@@ -257,3 +257,11 @@ def resolve_app(name):
 
 def app_tier(bundle_id):
     return _default("app_tier", _call("app_tier", locals()))
+
+
+def panel_open(apps, flags, hide_count):
+    return _default("panel_open", _call("panel_open", locals()))
+
+
+def panel_close():
+    return _default("panel_close", _call("panel_close", locals()))

@@ -1,7 +1,7 @@
 {
 "host_bundles": [],
 "host_reason": "no app among the ancestors",
-"env": {},
+"env": {"CU_MAVERICKS_APPS": "TextEdit"},
 "listdir": {},
 "canned": {},
 "input": [

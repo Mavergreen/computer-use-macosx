@@ -1,5 +1,5 @@
 /* The core's main loop in POSIX C (loop.h). select() waits for input, for
-   the idle deadline and for a stop signal at once: the signal handler
+   the core's deadline and for a stop signal at once: the signal handler
    writes a byte to a pipe that select() also watches. */
 
 #define _POSIX_C_SOURCE 200809L
@@ -35,10 +35,10 @@ static void install(void)
     loop_catch_signals(g_wake_w);
 }
 
-/* How long select() may wait: until the idle deadline, or for good. */
+/* How long select() may wait: until the core's deadline, or for good. */
 static struct timeval *timeout(struct timeval *tv)
 {
-    double deadline = core_idle_deadline(), wait;
+    double deadline = core_deadline(), wait;
     if (!(deadline > 0)) return NULL;
     wait = deadline - sys_now() + 0.001;   /* a little past it, so it has passed */
     if (!(wait > 0)) wait = 0;
@@ -93,7 +93,7 @@ int loop_posix_run(int fd)
             return finish(1, &lines);
         }
         if (ready == 0) {
-            core_idle_fire();
+            core_timer_fire();
             continue;
         }
         if (!FD_ISSET(fd, &rd)) continue;   /* only the wake-up pipe */

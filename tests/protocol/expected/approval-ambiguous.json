@@ -1,0 +1,10 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"TextEdit\\\", \\\"reason\\\": \\\"it could be any of TextEdit (com.apple.TextEdit) and TextEdit (com.example.TextEdit); ask again by bundle id\\\"}]}\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "TextEdit"}]
+],
+"exit": 0
+}

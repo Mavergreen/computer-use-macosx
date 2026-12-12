@@ -193,7 +193,8 @@ live_count=0
 for s in "$proto"/scenarios/*.json; do
   [ -f "$s" ] || continue
   # spec: 2026-12-09-host-detection: a live run cannot change the fake's hosts mid-scenario, so input entries that do are replayed only
-  if grep -q '{"idle"' "$s" || grep -q '{"host_bundles"' "$s"; then
+  # spec: 2026-12-12-app-approvals Task 3: a live run has no person to answer the fake panel, so scenarios with panel answers are replayed only
+  if grep -q '{"idle"' "$s" || grep -q '{"host_bundles"' "$s" || grep -q '{"panel"' "$s"; then
     continue
   fi
   e="$proto/expected/$(basename "$s")"
@@ -265,7 +266,23 @@ case "$after" in
   '["unhide_host",'*) [ $(printf '%s\n' "$after" | wc -l) -eq 1 ] || live_fail "batch SIGTERM: calls other than unhide_host after the signal" ;;
   *) live_fail "batch SIGTERM: calls other than unhide_host after the signal" ;;
 esac
+
+# spec: 2026-12-12-app-approvals Task 3 Step 2: SIGTERM while an approval is pending closes the panel, unhides the host, answers nothing more and exits 0
+s="$proto/scenarios/approval-eof.json"
+e="$proto/expected/approval-eof.json"
+start_live "$s"
+wait_lines "$tmp/out" 3 || live_fail "approval SIGTERM: no elicitation request"
+kill -TERM "$pid"
+rc=0
+wait "$pid" || rc=$?
+exec 3>&-
+[ "$rc" -eq 0 ] || live_fail "approval SIGTERM: exit status $rc"
+[ "$(tail -n 2 "$tmp/err" | head -n 1 | cut -c1-15)" = '["panel_close",' ] || live_fail "approval SIGTERM: the panel was not closed"
+tail -n 1 "$tmp/err" | grep -q '^\["unhide_host",' || live_fail "approval SIGTERM: the last call is not unhide_host"
+[ $(wc -l < "$tmp/out") -eq 3 ] || live_fail "approval SIGTERM: the pending call was answered"
+"$tmp/runner" --check-stdout "$e" "$tmp/out" || live_fail "approval SIGTERM: replies differ"
 s="$proto/scenarios/eof-unhide.json"
+e="$proto/expected/eof-unhide.json"
 
 # spec: 2026-12-08-native-engine Task 4 Step 1(c): with a 1 s idle threshold the host is unhidden while stdin stays open, and not again at EOF
 CU_MAVERICKS_UNHIDE_IDLE=1
@@ -282,4 +299,4 @@ unset CU_MAVERICKS_UNHIDE_IDLE
 [ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
 [ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_host called again at EOF"
 "$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
-echo "PASS: live stdin loop: $live_count scenarios without idle or host markers, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch and idle unhide ($cc)"
+echo "PASS: live stdin loop: $live_count scenarios without idle, host or panel entries, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch, SIGTERM during an approval and idle unhide ($cc)"

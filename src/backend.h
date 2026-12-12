@@ -142,6 +142,28 @@ bool cu_resolve_app(const char *name, size_t len, cu_app_match **out, size_t *co
    warnings, a mask of CU_WARN_*. */
 bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_error *err);
 
+/* Asking the person on the desktop. The panel lists the apps, each with its
+   tier and warnings, the flags, the client and its reason, and how many
+   other apps will be hidden, with "Allow for this session" and "Deny". It
+   belongs to this process and never activates another app. */
+typedef struct { const char *bundle_id, *name; cu_tier tier; unsigned warnings; } cu_ask_app;
+typedef struct {
+    const char *client;                 /* g_session.client_name */
+    const char *reason;                 /* request_access's reason, or "" */
+    const cu_ask_app *apps; size_t napps;
+    const char *const *flags; size_t nflags;   /* "clipboardRead", "clipboardWrite", "systemKeyCombos" */
+    size_t hide_count;                  /* apps that will be hidden */
+} cu_ask;
+/* allow: napps then nflags answers, true for each one allowed; NULL when
+   the person chose "Deny". Called once, on the main queue and never from
+   inside cu_panel_open, unless cu_panel_close came first. */
+typedef void (*cu_panel_done)(const bool *allow, void *ctx);
+/* Shows the panel; ask need not outlive the call. False, with err set, when
+   it cannot be shown (no window server session). */
+bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err);
+/* Withdraws the panel, if one is open, without calling its done. */
+void cu_panel_close(void);
+
 bool cu_read_clipboard(char **text, size_t *len, cu_error *err);
 bool cu_write_clipboard(const char *text, size_t len, cu_error *err);
 bool cu_wait(int64_t ms, cu_error *err);

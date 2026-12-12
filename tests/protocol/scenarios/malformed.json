@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_APPS": "A"},
 "listdir": {},
 "canned": {
  "parse_modifiers": [{"raise": ["ValueError", "not a modifier key: u'hyper'"]}],
