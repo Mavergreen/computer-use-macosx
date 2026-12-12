@@ -70,7 +70,7 @@ proto="$repo/tests/protocol"
 src="$repo/src"
 yyflags="-I$YYJSON_SRC/src"
 mkdir "$tmp/obj"
-for f in main sys_posix sys_files loop_shared loop_posix; do
+for f in main sys_posix sys_files loop_shared loop_posix host_walk; do
   if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
     echo "FAIL: src/$f.c does not compile with $cc" >&2
     exit 1

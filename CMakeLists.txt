@@ -52,10 +52,12 @@ add_executable(computer-use-macosx
   src/core/core.c
   src/core/text.c
   src/core/tools.c
+  src/host_walk.c
   src/loop_shared.c
   src/sys_posix.c
   src/sys_files.c
   src/mac/backend.m
+  src/mac/host_mac.m
   src/mac/loop_gcd.m)
 set_target_properties(computer-use-macosx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(computer-use-macosx PRIVATE -fno-objc-arc -Wall -Werror)

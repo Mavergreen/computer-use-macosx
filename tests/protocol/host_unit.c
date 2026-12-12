@@ -35,6 +35,7 @@ typedef struct {
     const reply *replies;
     size_t nreplies;
     int vanish_pid;       /* parent() fails for this pid; 0 for none */
+    int refuse_pid;       /* parent() is refused for this pid; 0 for none */
 } world;
 
 static const proc *find(const world *w, int pid)
@@ -46,18 +47,23 @@ static const proc *find(const world *w, int pid)
     return NULL;
 }
 
-static bool f_parent(void *ctx, int pid, int *ppid)
+static bool f_parent(void *ctx, int pid, int *ppid, const char **why)
 {
     const world *w = ctx;
     const proc *p = find(w, pid);
+    if (pid == w->refuse_pid) {
+        *why = "not permitted";
+        return false;
+    }
     if (!p || pid == w->vanish_pid)
         return false;
     *ppid = p->ppid;
     return true;
 }
 
-static bool f_name(void *ctx, int pid, char *buf, size_t n)
+static bool f_name(void *ctx, int pid, char *buf, size_t n, const char **why)
 {
+    (void)why;
     const proc *p = find(ctx, pid);
     if (!p || !p->name)
         return false;
@@ -185,7 +191,7 @@ static const reply panes_ok = {PANES,
 
 static void t_direct(void)
 {
-    world w = {chain, NELEM(chain), NULL, 0, 0};
+    world w = {chain, NELEM(chain), NULL, 0, 0, 0};
     host_found f = run(&w, 500);
     expect(&f, 1, ITERM, NULL, 1, NULL, "direct_terminal");
     host_found_free(&f);
@@ -193,7 +199,7 @@ static void t_direct(void)
 
 static void t_helpers(void)
 {
-    world w = {helper, NELEM(helper), NULL, 0, 0};
+    world w = {helper, NELEM(helper), NULL, 0, 0, 0};
     host_found f = run(&w, 500);
     expect(&f, 1, "com.example.Client", NULL, 1, NULL, "skips_helpers");
     host_found_free(&f);
@@ -299,7 +305,7 @@ static void t_ssh(void)
         {400, 300, "zsh", NULL, "/dev/ttys001"},
         {300, 1, "sshd", NULL, NULL},
     };
-    world w = {p, NELEM(p), NULL, 0, 0};
+    world w = {p, NELEM(p), NULL, 0, 0, 0};
     host_found f = run(&w, 500);
     expect(&f, 0, NULL, NULL, 1, "no app", "ssh_no_app");
     host_found_free(&f);
@@ -307,10 +313,19 @@ static void t_ssh(void)
 
 static void t_vanish(void)
 {
-    world w = {chain, NELEM(chain), NULL, 0, 300};
+    world w = {chain, NELEM(chain), NULL, 0, 300, 0};
     host_found f = run(&w, 500);
     expect(&f, 0, NULL, NULL, 0, NULL, "parent_vanishes");
     check(has(f.reason, "process 300"), "parent_vanishes reason names the pid");
+    host_found_free(&f);
+}
+
+static void t_refused(void)
+{
+    world w = {chain, NELEM(chain), NULL, 0, 0, 300};
+    host_found f = run(&w, 500);
+    expect(&f, 0, NULL, NULL, 0, "not permitted", "parent_refused");
+    check(has(f.reason, "process 300"), "parent_refused reason names the pid");
     host_found_free(&f);
 }
 
@@ -321,7 +336,7 @@ static void t_cycle(void)
         {600, 601, "a", NULL, NULL},
         {601, 600, "b", NULL, NULL},
     };
-    world w = {p, NELEM(p), NULL, 0, 0};
+    world w = {p, NELEM(p), NULL, 0, 0, 0};
     host_found f = run(&w, 500);
     expect(&f, 0, NULL, NULL, 0, "64 steps", "cycle_guard");
     host_found_free(&f);
@@ -402,7 +417,7 @@ static void t_merge(void)
 int main(void)
 {
     t_direct(); t_helpers(); t_tmux_one(); t_two(); t_tmux_fails();
-    t_detached(); t_nearest_tty(); t_bad_client(); t_ssh(); t_vanish(); t_cycle(); t_override(); t_merge();
+    t_detached(); t_nearest_tty(); t_bad_client(); t_ssh(); t_vanish(); t_refused(); t_cycle(); t_override(); t_merge();
     if (failures) {
         fprintf(stderr, "host: %d of %d checks failed\n", failures, checks);
         return 1;

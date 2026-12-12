@@ -11,10 +11,12 @@
 
 typedef struct {
     void *ctx;
-    /* false when the process is gone */
-    bool (*parent)(void *ctx, int pid, int *ppid);
-    /* the executable's basename, e.g. "tmux"; false when unknown */
-    bool (*name)(void *ctx, int pid, char *buf, size_t n);
+    /* false when the process is gone (*why left NULL) or the read was
+       refused (*why set to a static string, e.g. "not permitted") */
+    bool (*parent)(void *ctx, int pid, int *ppid, const char **why);
+    /* the executable's basename, e.g. "tmux"; false when unknown (*why
+       left NULL) or the read was refused (*why set, as for parent) */
+    bool (*name)(void *ctx, int pid, char *buf, size_t n, const char **why);
     /* malloc'd bundle id when pid is a running app with a regular
        activation policy, else NULL */
     char *(*regular_app)(void *ctx, int pid);

@@ -80,20 +80,54 @@ static void add_bundle(walk *w, char *b)
     f->bundles[f->n++] = b;
 }
 
-static bool is_tmux_server(const host_os *os, int pid, bool *failed)
+/* "the WHAT of process PID could not be read", with ": WHY" when the read
+   was refused rather than the process gone */
+static void say_unread(walk *w, const char *what, int pid, const char *why)
 {
+    char buf[512];
+    w->out->complete = false;
+    if (why)
+        snprintf(buf, sizeof buf, "the %s of process %d could not be read: %s",
+                 what, pid, why);
+    else
+        snprintf(buf, sizeof buf, "the %s of process %d could not be read",
+                 what, pid);
+    set_reason(w, buf);
+}
+
+/* Whether pid is a tmux server. *failed is set, with the reason given,
+   when a read it needed was refused or its parent is gone. */
+static bool is_tmux_server(walk *w, int pid, bool *failed)
+{
+    const host_os *os = w->os;
     char nm[256];
+    const char *why = NULL;
     int pp;
     *failed = false;
-    if (!os->name(os->ctx, pid, nm, sizeof nm) || strcmp(nm, "tmux") != 0)
+    if (!os->name(os->ctx, pid, nm, sizeof nm, &why)) {
+        if (why) {
+            *failed = true;
+            say_unread(w, "name", pid, why);
+        }
         return false;
-    if (!os->parent(os->ctx, pid, &pp)) {
+    }
+    if (strcmp(nm, "tmux") != 0)
+        return false;
+    if (!os->parent(os->ctx, pid, &pp, &why)) {
         *failed = true;
+        say_unread(w, "parent", pid, why);
         return false;
     }
     if (pp == 1)
         return true;
-    return os->name(os->ctx, pp, nm, sizeof nm) && strcmp(nm, "launchd") == 0;
+    if (!os->name(os->ctx, pp, nm, sizeof nm, &why)) {
+        if (why) {
+            *failed = true;
+            say_unread(w, "name", pp, why);
+        }
+        return false;
+    }
+    return strcmp(nm, "launchd") == 0;
 }
 
 static void climb(walk *w, int pid, int depth);
@@ -212,6 +246,7 @@ static void climb(walk *w, int pid, int depth)
     for (steps = 0; steps < MAX_STEPS; steps++) {
         bool failed;
         char *app;
+        const char *why;
         int pp;
 
         if (pid <= 1) {
@@ -223,24 +258,21 @@ static void climb(walk *w, int pid, int depth)
             add_bundle(w, app);
             return;
         }
-        if (is_tmux_server(os, pid, &failed)) {
+        if (is_tmux_server(w, pid, &failed)) {
             through_tmux(w, pid, tty, depth);
             return;
         }
-        if (failed) {
-            w->out->complete = false;
-            say_d(w, "the parent of process %d could not be read", pid);
+        if (failed)
             return;
-        }
         {
             /* the last one seen is the nearest the server */
             char t[256];
             if (os->tty(os->ctx, pid, t, sizeof t))
                 snprintf(tty, sizeof tty, "%s", t);
         }
-        if (!os->parent(os->ctx, pid, &pp)) {
-            w->out->complete = false;
-            say_d(w, "the parent of process %d could not be read", pid);
+        why = NULL;
+        if (!os->parent(os->ctx, pid, &pp, &why)) {
+            say_unread(w, "parent", pid, why);
             return;
         }
         pid = pp;
