@@ -1,0 +1,1 @@
+The computer-use server now finds its terminal, even inside tmux or under Codex, hides it, refuses to type or click into it, and says when there is none.
