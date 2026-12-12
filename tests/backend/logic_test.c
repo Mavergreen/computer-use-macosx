@@ -561,6 +561,42 @@ static void check_owner_rule(void)
     }
 }
 
+/* cu_hide_apps' window rule (keys_window_hideable), which cu_window's
+   hideable and the approval prompt's hidden count share. */
+static void check_hideable_rule(void)
+{
+    static const struct {
+        int64_t layer;
+        double alpha;
+        bool own;
+        const char *bundle;
+        bool want;
+    } cases[] = {
+        { 0, 1.0, false, "com.apple.TextEdit", true },
+        { 3, 1.0, false, "com.example.Palette", true },        /* a floating window */
+        { 23, 1.0, false, "com.example.Hud", true },           /* just below the menu bar */
+        { 24, 1.0, false, "com.example.Hud", false },          /* the menu bar's level */
+        { 25, 1.0, false, "com.example.Purser", false },       /* a status item */
+        { -1, 1.0, false, "com.example.Below", false },
+        { 0, 0.0, false, "com.apple.TextEdit", false },        /* invisible */
+        { 0, 1.0, true, "dev.mavergreen.computer-use", false },/* this process's panel */
+        { 0, 1.0, false, NULL, false },                        /* not an app */
+        { 0, 1.0, false, "", false },                          /* an app with no bundle id */
+        { 20, 1.0, false, "com.apple.dock", false },
+        { 0, 1.0, false, "com.apple.systemuiserver", false },
+        { 0, 1.0, false, "com.apple.Spotlight", false },
+        { 0, 1.0, false, "com.apple.notificationcenterui", false },
+    };
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        checks++;
+        if (keys_window_hideable(cases[i].layer, cases[i].alpha, cases[i].own, cases[i].bundle) != cases[i].want) {
+            failures++;
+            fprintf(stderr, "FAIL hideable rule %lu: want %d\n", (unsigned long)i, (int)cases[i].want);
+        }
+    }
+}
+
 static uint64_t want_uint(yyjson_val *want) { return yyjson_get_uint(yyjson_obj_get(want, "ok")); }
 
 static void check_parse_modifiers(yyjson_val *cases)
@@ -732,6 +768,7 @@ int main(int argc, char **argv)
     check_show_granted();
     check_tiers();
     check_owner_rule();
+    check_hideable_rule();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

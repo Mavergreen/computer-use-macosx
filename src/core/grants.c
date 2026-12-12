@@ -166,15 +166,16 @@ static void matches_free(cu_app_match *m, size_t count)
 
 /* The one app the name means, as a malloc'd bundle id, or NULL, logged,
    when it means none or several. */
-static char *resolve(const char *var, const char *name, size_t n)
+static char *resolve_one(const char *var, const char *name, size_t n)
 {
+    const char *fate = g_off ? "granted as given, approvals being off" : "ignored";
     cu_app_match *m = NULL;
     size_t count = 0, i;
     cu_error err;
     text t = { NULL, 0, 0 };
     char *id;
     if (!cu_resolve_app(name, n, &m, &count, &err)) {
-        sys_log("%s: looking up \"%.*s\" failed, so it is ignored: %s", var, (int)n, name, err.text);
+        sys_log("%s: looking up \"%.*s\" failed, so it is %s: %s", var, (int)n, name, fate, err.text);
         return NULL;
     }
     if (count == 1) {
@@ -183,14 +184,22 @@ static char *resolve(const char *var, const char *name, size_t n)
         return id;
     }
     if (count == 0) {
-        sys_log("%s: no app is called \"%.*s\", so it is ignored", var, (int)n, name);
+        sys_log("%s: no app is called \"%.*s\", so it is %s", var, (int)n, name, fate);
     } else {
         for (i = 0; i < count; i++) text_putf(&t, "%s%s (%s)", i ? ", " : "", m[i].display_name, m[i].bundle_id);
-        sys_log("%s: \"%.*s\" could be any of %s, so it is ignored; name it by bundle id", var, (int)n, name, t.s);
+        sys_log("%s: \"%.*s\" could be any of %s, so it is %s; name it by bundle id", var, (int)n, name, t.s, fate);
         free(t.s);
     }
     matches_free(m, count);
     return NULL;
+}
+
+/* resolve_one; with approvals off, a name it gives no app for is granted
+   as given, since every app named is. */
+static char *resolve(const char *var, const char *name, size_t n)
+{
+    char *id = resolve_one(var, name, n);
+    return id || !g_off ? id : copy_of(name, n);
 }
 
 static void seed_deny(const char *list)
@@ -198,9 +207,14 @@ static void seed_deny(const char *list)
     const char *p = list, *item;
     size_t n;
     char *id;
+    if (g_off) {
+        if (p && next_item(&p, &item, &n))
+            sys_log("CU_MAVERICKS_DENY is ignored: approvals are off (CU_MAVERICKS_APPROVALS=off)");
+        return;
+    }
     while (p && next_item(&p, &item, &n)) {
         if ((id = resolve("CU_MAVERICKS_DENY", item, n)) == NULL) continue;
-        grants_set(id, GRANT_DENIED, CU_TIER_VIEW, "it is on CU_MAVERICKS_DENY");
+        grants_set(id, GRANT_DENIED, CU_TIER_VIEW, GRANTS_DENY_LIST_REASON);
         free(id);
     }
 }
@@ -215,7 +229,9 @@ static void seed_apps(const char *list)
     cu_error err;
     while (p && next_item(&p, &item, &n)) {
         if ((id = resolve("CU_MAVERICKS_APPS", item, n)) == NULL) continue;
-        if (grants_get(id, NULL) == GRANT_DENIED) {
+        if (g_off) {
+            grants_set(id, GRANT_GRANTED, CU_TIER_FULL, NULL);
+        } else if (grants_get(id, NULL) == GRANT_DENIED) {
             sys_log("CU_MAVERICKS_APPS: %s is also on CU_MAVERICKS_DENY, so it stays denied", id);
         } else if (!cu_app_tier(id, &tier, &warnings, &err)) {
             sys_log("CU_MAVERICKS_APPS: the category of %s is unknown, so it is ignored: %s", id, err.text);

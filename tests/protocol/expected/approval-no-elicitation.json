@@ -6,8 +6,8 @@
 "calls": [
 ["resolve_app", {"name": "TextEdit"}],
 ["app_tier", {"bundle_id": "com.apple.TextEdit"}],
-["list_running_applications", {}],
-["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 1}]
+["list_window_locations", {"bundle_ids": []}],
+["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 0}]
 ],
 "exit": 0
 }

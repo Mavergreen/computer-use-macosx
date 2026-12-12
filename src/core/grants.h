@@ -14,12 +14,18 @@
 typedef enum { GRANT_UNDECIDED, GRANT_GRANTED, GRANT_DENIED } grant_state;
 enum { GRANT_FLAG_CLIPBOARD_READ = 1, GRANT_FLAG_CLIPBOARD_WRITE = 2, GRANT_FLAG_SYSTEM_KEYS = 4 };
 
+/* The reason CU_MAVERICKS_DENY's apps are denied with. */
+#define GRANTS_DENY_LIST_REASON "it is on CU_MAVERICKS_DENY"
+
 /* Empties the table and seeds it from the environment: CU_MAVERICKS_DENY's
    apps denied, then CU_MAVERICKS_APPS' granted at their tier (an app on
    both stays denied), and CU_MAVERICKS_GRANTS' flags. Names resolve
    through cu_resolve_app and tiers come from cu_app_tier; a name that
    matches no app or more than one, and a flag it does not know, is logged
-   and ignored. Run from core_init, after cu_backend_init. */
+   and ignored. With approvals off (the spec's wild west switch),
+   CU_MAVERICKS_DENY is ignored, and CU_MAVERICKS_APPS' apps are granted at
+   full, a name that matches no one app as given. Run from core_init,
+   after cu_backend_init. */
 void grants_init(const core_env *env);
 /* CU_MAVERICKS_APPROVALS=off. */
 bool grants_off(void);

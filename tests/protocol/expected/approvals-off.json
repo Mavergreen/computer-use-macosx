@@ -1,18 +1,19 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
-"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden. No host app was found (no app among the ancestors), so nothing is hidden or guarded.\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}], \\\"screenshotFiltering\\\": \\\"none\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden. No host app was found (no app among the ancestors), so nothing is hidden or guarded.\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"Nothing\\\"}], \\\"screenshotFiltering\\\": \\\"none\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Key pressed.\"},{\"type\":\"text\",\"text\":\"App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden.\"},{\"type\":\"text\",\"text\":\"No host app was found (no app among the ancestors), so nothing is hidden or guarded.\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Key pressed.\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}"
 ],
 "calls": [
 ["resolve_app", {"name": "TextEdit"}],
-["hide_apps", {"keep": ["com.apple.TextEdit"], "others": false}],
+["resolve_app", {"name": "Nothing"}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "Nothing"], "others": false}],
 ["key", {"combo": "a", "repeat": 1}],
-["hide_apps", {"keep": ["com.apple.TextEdit"], "others": false}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "Nothing"], "others": false}],
 ["key", {"combo": "b", "repeat": 1}],
-["hide_apps", {"keep": ["com.apple.TextEdit"], "others": false}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "Nothing"], "others": false}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}]
 ],

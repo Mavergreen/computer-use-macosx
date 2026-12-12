@@ -280,6 +280,23 @@ exec 3>&-
 tail -n 1 "$tmp/err" | grep -q '^\["unhide_apps",' || live_fail "approval SIGTERM: the last call is not unhide_apps"
 [ $(wc -l < "$tmp/out") -eq 3 ] || live_fail "approval SIGTERM: something was written after the signal"
 tail -n 1 "$tmp/out" | grep -q '"method":"elicitation/create"' || live_fail "approval SIGTERM: the last line is not the elicitation"
+
+# spec: 2026-12-12-app-approvals final review F1: a client gone mid-approval (its end of stdout closed, then end of input) still gets the panel closed and every hidden app shown again before the cancellation's write fails, and the exit is 0
+rm -f "$tmp/in" "$tmp/outp"
+mkfifo "$tmp/in" "$tmp/outp"
+head -n 3 < "$tmp/outp" > "$tmp/out" &
+hpid=$!
+"$tmp/runner-live" --live "$s" < "$tmp/in" > "$tmp/outp" 2> "$tmp/err" &
+pid=$!
+exec 3> "$tmp/in"
+"$tmp/runner" --input-lines "$s" >&3
+wait "$hpid" || live_fail "client gone: the reader failed"
+exec 3>&-
+rc=0
+wait "$pid" || rc=$?
+[ "$rc" -eq 0 ] || live_fail "client gone: exit status $rc"
+[ "$(tail -n 2 "$tmp/err" | head -n 1 | cut -c1-15)" = '["panel_close",' ] || live_fail "client gone: the panel was not closed"
+tail -n 1 "$tmp/err" | grep -q '^\["unhide_apps",' || live_fail "client gone: the last call is not unhide_apps"
 s="$proto/scenarios/eof-unhide.json"
 e="$proto/expected/eof-unhide.json"
 
@@ -298,4 +315,4 @@ unset CU_MAVERICKS_UNHIDE_IDLE
 [ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
 [ $(grep -c '^\["unhide_apps",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_apps called again at EOF"
 "$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
-echo "PASS: live stdin loop: $live_count scenarios without idle, host or panel entries, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch, SIGTERM during an approval and idle unhide ($cc)"
+echo "PASS: live stdin loop: $live_count scenarios without idle, host or panel entries, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch, SIGTERM during an approval, a client gone mid-approval and idle unhide ($cc)"

@@ -190,6 +190,10 @@ bool t_mouse_move(yyjson_val *args, tool_out *out, cu_error *err)
     if (arg_screen_point(args, "coordinate", &x, &y, err) != ARG_OK) return false;
     if (!app_guard_input(ACT_POINTER, out, &blocked, err)) return false;
     if (blocked) return true;
+    /* A move is checked like a click: with the button held it drags onto
+       what is there. */
+    if (!app_point_blocked("Moving the pointer", x, y, out, &blocked, err)) return false;
+    if (blocked) return true;
     if (!cu_mouse_move(x, y, err)) return false;
     out_text(out, "Moved.");
     return true;

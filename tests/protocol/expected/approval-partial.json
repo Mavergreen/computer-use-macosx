@@ -1,7 +1,7 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
-"{\"jsonrpc\":\"2.0\",\"id\":\"cu-elicit-1\",\"method\":\"elicitation/create\",\"params\":{\"message\":\"Codex asks to use this app on this Mac for this session:\\n- Preview (com.apple.Preview): full control\\nWhy: Edit a note.\\nWhile it works, 1 other app will be hidden.\\nThe same question is on the Mac's screen; the first answer counts.\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"com.apple.Preview\":{\"type\":\"boolean\",\"title\":\"Allow Preview (full)\",\"default\":false}}}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":\"cu-elicit-1\",\"method\":\"elicitation/create\",\"params\":{\"message\":\"Codex asks to use this app on this Mac for this session:\\n- Preview (com.apple.Preview): full control\\nWhy: Edit a note.\\nWhile it works, 0 other apps will be hidden.\\nThe same question is on the Mac's screen; the first answer counts.\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"com.apple.Preview\":{\"type\":\"boolean\",\"title\":\"Allow Preview (full)\",\"default\":false}}}}}",
 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":\"cu-elicit-1\",\"reason\":\"answered on the desktop\"}}",
 "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.Preview\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.apple.Calculator\\\", \\\"reason\\\": \\\"it is on CU_MAVERICKS_DENY\\\"}]}\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.Preview\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.apple.Calculator\\\", \\\"reason\\\": \\\"it is on CU_MAVERICKS_DENY\\\"}]}\"}],\"isError\":false}}"
@@ -14,8 +14,8 @@
 ["resolve_app", {"name": "Calculator"}],
 ["resolve_app", {"name": "Preview"}],
 ["app_tier", {"bundle_id": "com.apple.Preview"}],
-["list_running_applications", {}],
-["panel_open", {"apps": ["com.apple.Preview"], "flags": [], "hide_count": 1}],
+["list_window_locations", {"bundle_ids": []}],
+["panel_open", {"apps": ["com.apple.Preview"], "flags": [], "hide_count": 0}],
 ["resolve_app", {"name": "TextEdit"}],
 ["resolve_app", {"name": "Calculator"}]
 ],

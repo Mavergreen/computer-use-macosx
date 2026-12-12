@@ -224,13 +224,16 @@ static void send_cancelled(const char *reason)
 }
 
 /* Withdraws whichever asker did not settle it; reason goes with the
-   elicitation's cancellation. */
+   elicitation's cancellation. Each is marked withdrawn before it is acted
+   on: a write that fails ends the session, and core_shutdown comes back
+   here, which must then find nothing left to withdraw. */
 static void withdraw(settler by, const char *reason)
 {
-    if (by != BY_PANEL && g.panel_open) cu_panel_close();
+    bool close = by != BY_PANEL && g.panel_open, cancel = by != BY_ELICITATION && g.eliciting;
     g.panel_open = false;
-    if (by != BY_ELICITATION && g.eliciting) send_cancelled(reason);
     g.eliciting = false;
+    if (close) cu_panel_close();
+    if (cancel) send_cancelled(reason);
 }
 
 /* The call is settled: the other asker is withdrawn and the call gets its
@@ -338,25 +341,35 @@ static bool is_asked(const char *bundle_id)
     return false;
 }
 
-/* The running apps that will be hidden: neither granted, asked about, nor
-   a host (always hidden, and not counted). */
+/* How many apps the next hide takes off the screen besides the hosts
+   (always hidden, and not counted): those with a hideable window on
+   screen (cu_window's rule, which cu_hide_apps follows) that are neither
+   granted nor asked about, each once. An app the person hid shows no
+   window, so it is not counted. */
 static size_t hide_count(void)
 {
-    cu_app *apps;
-    size_t n, i, count = 0;
+    cu_window *w;
+    size_t n, i, k, count = 0;
     cu_error err;
-    if (!cu_list_running_applications(&apps, &n, &err)) {
+    bool seen;
+    if (!cu_list_window_locations(NULL, 0, &w, &n, &err)) {
         sys_log("request_access: counting the apps to hide failed: %s", err.text);
         return 0;
     }
     for (i = 0; i < n; i++) {
-        if (grants_get(apps[i].bundle_id, NULL) != GRANT_GRANTED && !is_asked(apps[i].bundle_id) &&
-            !is_host(apps[i].bundle_id))
-            count++;
-        free(apps[i].bundle_id);
-        free(apps[i].localized_name);
+        if (!w[i].hideable || !w[i].bundle_id || grants_get(w[i].bundle_id, NULL) == GRANT_GRANTED ||
+            is_asked(w[i].bundle_id) || is_host(w[i].bundle_id))
+            continue;
+        seen = false;
+        for (k = 0; k < i && !seen; k++) seen = w[k].hideable && w[k].bundle_id && strcmp(w[k].bundle_id, w[i].bundle_id) == 0;
+        if (!seen) count++;
     }
-    free(apps);
+    for (i = 0; i < n; i++) {
+        free(w[i].bundle_id);
+        free(w[i].owner_name);
+        free(w[i].title);
+    }
+    free(w);
     return count;
 }
 
@@ -404,7 +417,16 @@ static bool consider(const char *name, size_t len, cu_error *err)
     unsigned warnings;
     bool ok = true;
     if (!cu_resolve_app(name, len, &m, &count, err)) return false;
-    if (count == 0) {
+    if (grants_off()) {
+        /* Every app named is granted at full, by its bundle id when the
+           name means one app and as given when not; only a host is
+           refused, the host guard being on still. */
+        char *as_given = count == 1 ? NULL : copy_of(name, len);
+        id = as_given ? as_given : m[0].bundle_id;
+        if (is_host(id)) deny_app(id, strlen(id), "it runs this session");
+        else grants_set(id, GRANT_GRANTED, CU_TIER_FULL, NULL);
+        free(as_given);
+    } else if (count == 0) {
         deny_app(name, len, "no such app");
     } else if (count > 1) {
         text_puts(&why, "it could be any of ");
@@ -421,8 +443,6 @@ static bool consider(const char *name, size_t len, cu_error *err)
     } else if (grants_get(id, NULL) == GRANT_DENIED) {
         reason = grants_reason(id);
         deny_app(id, strlen(id), reason ? reason : "denied");
-    } else if (grants_off()) {
-        grants_set(id, GRANT_GRANTED, CU_TIER_FULL, NULL);
     } else if ((ok = cu_app_tier(id, &tier, &warnings, err)) == true) {
         g.apps = realloc(g.apps, (g.napps + 1) * sizeof *g.apps);
         if (!g.apps) abort();
@@ -566,6 +586,13 @@ void approval_response(yyjson_val *msg)
         text_v = yyjson_obj_get(error, "message");
         if (yyjson_is_str(text_v)) text_putf(&why, "the client's prompt failed: %s", yyjson_get_str(text_v));
         else text_puts(&why, "the client's prompt failed");
+        /* An error is no answer: the panel, while it is up, still may get
+           one, until the timeout. */
+        if (g.panel_open) {
+            sys_log("request_access: %s; waiting for the panel", why.s);
+            free(why.s);
+            return;
+        }
         deny_pending(why.s, false);
     } else if (!yyjson_is_str(action)) {
         deny_pending("the client's answer has no action", false);
@@ -616,6 +643,13 @@ void approval_fire(void)
     deny_pending(why.s, false);
     finish(BY_TIMEOUT, why.s);
     free(why.s);
+}
+
+void approval_close_panel(void)
+{
+    if (!g.panel_open) return;
+    g.panel_open = false;
+    cu_panel_close();
 }
 
 void approval_withdraw(void)

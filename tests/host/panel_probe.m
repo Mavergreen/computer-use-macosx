@@ -162,6 +162,11 @@ static NSPanel *check_open(NSMutableArray *buttons, NSMutableString *text)
     if ([NSApp isActive]) fail("round %d: the panel activated this process", g_round);
     if ([NSApp activationPolicy] != NSApplicationActivationPolicyAccessory)
         fail("round %d: the activation policy is not Accessory while the panel shows", g_round);
+    /* On every space, and beside a full-screen app (10.7+). */
+    if (([p collectionBehavior] & (NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                   NSWindowCollectionBehaviorFullScreenAuxiliary)) !=
+        (NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary))
+        fail("round %d: the panel does not join every space and full-screen apps", g_round);
     collect([p contentView], buttons, text);
     printf("ok: round %d: the panel is on screen (window %ld) and the frontmost app is unchanged\n", g_round,
            (long)[p windowNumber]);

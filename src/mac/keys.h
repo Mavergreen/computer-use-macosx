@@ -55,6 +55,13 @@ typedef struct { double x, y, width, height; } keys_rect;
    - otherwise its owner app (OWNER_APP), whose bundle id may be "". */
 keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owner_bundle, bool in_menu_bar);
 
+/* Whether a window is one cu_hide_apps takes off the screen (cu_window's
+   hideable): at a layer from the normal level up to below the menu bar's,
+   visible (alpha above 0.01), and owned by an app with a bundle id
+   (owner_bundle NULL or "": none) that is not this process (own) and not
+   the system's furniture. */
+bool keys_window_hideable(int64_t layer, double alpha, bool own, const char *owner_bundle);
+
 /* Whether the window lies within the menu bar of one of the displays: the
    top thickness points of its bounds, in global points. */
 bool keys_in_menu_bar(const keys_rect *window, const keys_rect *displays, size_t n, double thickness);

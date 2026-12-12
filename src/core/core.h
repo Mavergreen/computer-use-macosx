@@ -47,9 +47,10 @@ double core_deadline(void);
    - A pending approval that has had no answer within the approval timeout
      is withdrawn and its call answered with the apps denied. */
 void core_timer_fire(void);
-/* The session is ending (end of input, or a stop signal): withdraw a
-   pending approval without answering its call, and unhide the host if the
-   core hid it. */
+/* The session is ending (end of input, a stop signal, or a reply that
+   cannot be written): take a pending approval's panel down, show again
+   the apps the core hid, and only then cancel the elicitation, without
+   answering its call. Safe to call again: later calls do nothing. */
 void core_shutdown(void);
 
 #endif

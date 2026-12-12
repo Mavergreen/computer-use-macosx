@@ -40,6 +40,12 @@ void loop_catch_signals(int wake_fd)
     sa.sa_handler = on_signal;
     sa.sa_flags = 0;   /* no SA_RESTART: select() and sleeps return early */
     for (i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &sa, NULL);
+    /* A client that closes its end of stdout makes the next write fail
+       with EPIPE, which ends the session through core_shutdown, so the
+       apps the engine hid are shown again; the default SIGPIPE would kill
+       the process with them still hidden. */
+    sa.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &sa, NULL);
 }
 
 bool loop_stopping(void) { return g_stopping != 0; }

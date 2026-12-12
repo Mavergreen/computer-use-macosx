@@ -92,7 +92,7 @@ static bool lock_error(const char *path, const char *why, char **holder)
 }
 
 /* sys_desktop_lock on a file of the caller's choosing (the unit test's);
-   sys_desktop_lock itself uses /tmp/computer-use-macosx-UID.lock. */
+   sys_desktop_lock itself uses sys_desktop_lock_path's. */
 bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
 {
     struct stat st;
@@ -125,9 +125,36 @@ bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
     return true;
 }
 
+/* The lock file, malloc'd: computer-use-macosx-UID.lock in the user's
+   temporary directory, which on the Mac is the per-user one confstr names
+   (/var/folders/.../T, which no other user can write), and elsewhere
+   $TMPDIR, or /tmp without it. The uid stays in the name, for the shared
+   /tmp. */
+char *sys_desktop_lock_path(void)
+{
+    const char *d = NULL;
+    char *path;
+    size_t n, cap;
+#ifdef _CS_DARWIN_USER_TEMP_DIR
+    char dir[1024];
+    size_t got = confstr(_CS_DARWIN_USER_TEMP_DIR, dir, sizeof dir);
+    if (got > 1 && got <= sizeof dir) d = dir;
+#endif
+    if (!d) d = getenv("TMPDIR");
+    if (!d || !*d) d = "/tmp";
+    n = strlen(d);
+    while (n > 1 && d[n - 1] == '/') n--;
+    cap = n + sizeof "/computer-use-macosx-.lock" + 24;
+    path = malloc(cap);
+    if (!path) abort();
+    snprintf(path, cap, "%.*s/computer-use-macosx-%lu.lock", (int)n, d, (unsigned long)getuid());
+    return path;
+}
+
 bool sys_desktop_lock(const char *who, char **holder)
 {
-    char path[64];
-    snprintf(path, sizeof path, "/tmp/computer-use-macosx-%lu.lock", (unsigned long)getuid());
-    return sys_desktop_lock_at(path, who, holder);
+    char *path = sys_desktop_lock_path();
+    bool held = sys_desktop_lock_at(path, who, holder);
+    free(path);
+    return held;
 }

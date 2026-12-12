@@ -118,6 +118,7 @@
 ["frontmost_bundle", {}],
 ["list_window_locations", {"bundle_ids": []}],
 ["hide_apps", {"keep": ["com.apple.Safari", "com.apple.TextEdit"], "others": true}],
+["owner_at_point", {"x": 10.0, "y": 20.0}],
 ["mouse_move", {"x": 10.0, "y": 20.0}],
 ["resolve_app", {"name": "Safari"}],
 ["list_window_locations", {"bundle_ids": []}],

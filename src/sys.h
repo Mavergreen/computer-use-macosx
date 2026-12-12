@@ -22,7 +22,11 @@ bool sys_stopping(void);
    system gives (not always UTF-8), in any order: a malloc'd array of
    *count malloc'd strings. NULL when the directory cannot be read. */
 char **sys_listdir(const char *path, size_t *count);
-/* Takes the per-user desktop lock for this process, or finds it held.
+/* Takes the per-user desktop lock for this process, or finds it held: a
+   flock on computer-use-macosx-UID.lock in the user's temporary directory
+   (on the Mac confstr's _CS_DARWIN_USER_TEMP_DIR, elsewhere $TMPDIR or
+   /tmp), opened without following a symlink and used only when it is a
+   regular file this user owns.
    true: held by this process (taking it the first time, recording "pid
    PID, WHO" in it; held until the process exits). false: *holder is a
    malloc'd text: the holder's record, "pid PID, WHO"; or, when the lock

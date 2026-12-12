@@ -1,0 +1,17 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.TextEdit"},
+"listdir": {},
+"canned": {
+ "list_window_locations": [[{"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 41, "layer": 0}, {"bundleId": "com.example.Palette", "ownerName": "Palette", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 50, "layer": 3}], [{"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 41, "layer": 0}, {"bundleId": "", "ownerName": "agent", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 51, "layer": 0}], [{"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 41, "layer": 0}, {"bundleId": "com.apple.notificationcenterui", "ownerName": "notificationcenterui", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 52, "layer": 0, "hideable": false}]],
+ "hide_apps": [{"count": 2}, {"count": 1}, {"count": 1}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}"
+]
+}

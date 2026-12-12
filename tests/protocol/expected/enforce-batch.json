@@ -1,7 +1,7 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
-"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"action 0 (left_click): Clicked.\\naction 1 (type): \\\"Preview\\\" is not granted for this session \u2014 call request_access.\\nBatch stopped: 1 of 3 action(s) completed.\"}],\"isError\":true}}"
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"action 0 (left_click): Clicked.\\naction 1 (type): \\\"Preview\\\" is not granted for this session \u2014 call request_access, or take a screenshot to hide it.\\nBatch stopped: 1 of 3 action(s) completed.\"}],\"isError\":true}}"
 ],
 "calls": [
 ["resolve_app", {"name": "com.apple.TextEdit"}],

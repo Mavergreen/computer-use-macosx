@@ -33,7 +33,8 @@ drifted, and ignores the annotations described below.
   host with Python's wording; they now also refuse an app that is not
   granted, or granted below the action's tier.
 - The environment overrides, the log file, the signal behavior (SIGTERM,
-  SIGHUP and SIGINT unhide and exit 0), and the exit status on stdin EOF.
+  SIGHUP and SIGINT unhide and exit 0; SIGPIPE, now ignored, is a
+  departure below), and the exit status on stdin EOF.
 
 ## May change
 
@@ -272,6 +273,57 @@ re-expected it. The departures are:
   hidden or guarded.`, which the engine keeps with approvals off
   (`host-none`, `host-detached`, with Python's recording under
   `recorded`; `approvals-off`).
+- SIGPIPE is ignored (`loop_catch_signals`, for both main loops), where
+  Python died of it. A client that closes its end of stdout makes the next
+  write fail with EPIPE, which ends the session through `core_shutdown`
+  with exit 0. `core_shutdown` takes the approval panel down and shows the
+  hidden apps again before it writes anything (the elicitation's
+  `notifications/cancelled`, last), and runs once, so a write of its own
+  that fails only exits. The live run checks it: `approval-eof` with the
+  reader of stdout gone before end of input still calls `panel_close` and
+  `unhide_apps`, and exits 0. Python, and the engine before, were killed
+  by the signal with every hidden app still hidden.
+- `mouse_move` checks the app at the point, as the clicks do (a move with
+  the button held drags onto it): the host with Python's wording, naming
+  the action "Moving the pointer", and an app not granted at click
+  (`enforce-point`). The earlier scenarios' replies are unchanged; they
+  gain the `owner_at_point` call (`batch`, `client-numbers`,
+  `tools-basic`, whose `engine_canned` gains one `owner_at_point`).
+- The approval prompt's hidden count (the elicitation's message and the
+  panel's `hide_count`) counts what the hide takes off the screen: the apps
+  with a hideable window on screen (`cu_window`'s `hideable`, the backend's
+  one rule, `keys_window_hideable`: layers 0 to 23, visible, a bundle id,
+  not this process or the system's furniture) that are neither granted,
+  asked about nor a host, each once. It asks `list_window_locations`,
+  where it counted every running app with a bundle id
+  (`list_running_applications`), the Dock and agents included. The fake
+  gives `hideable` from a window's layer and bundle id unless a scenario
+  sets it. The `approval-*`, `enforce-point`, `hide-granted` and
+  `lock-held` recordings now count 0 (the fake's default lists no
+  windows); `approval-panel-wins` lists windows that count 2.
+- The hide's 0.15 s wait for the window server follows the same rule: a
+  hideable window of an app not kept, where it looked only at layer 0, so
+  an ungranted floating or `LSUIElement` window now waits and a window the
+  hide cannot take away does not (`hide-wait`).
+- An elicitation answered with a JSON-RPC error is no answer: while the
+  panel is up the approval goes on waiting for it, and for the timeout
+  (`approval-elicit-malformed`, id 5, now denied with "no answer within
+  120 s"). Without a panel the call is denied as before.
+- With approvals off, `request_access` grants every app named at full: a
+  name that means one app by its bundle id, and any other name as given,
+  so nothing is denied as "no such app" or ambiguous; only a host is
+  refused, the host guard being on. `CU_MAVERICKS_DENY` is neither applied
+  nor reported (it is logged as ignored), and `CU_MAVERICKS_APPS` grants
+  at full, as `list_granted_applications` reports (`approvals-off`, which
+  now sets `CU_MAVERICKS_DENY` and names an app that does not resolve).
+- The focus refusal of an app not granted also says that a screenshot
+  hides it: `"X" is not granted for this session — call request_access,
+  or take a screenshot to hide it.` A lasting denial no longer advises
+  `request_access`, which will not ask again: `"X" was denied for this
+  session.` (`... by CU_MAVERICKS_DENY.` when the deny list is why), with
+  ` — take a screenshot to hide it` when it is in front (`enforce-batch`,
+  `enforce-focus`, `approval-sticky`). The point refusal and
+  `open_application` keep `call request_access.` for an app not granted.
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
@@ -284,7 +336,7 @@ them, so `coords`' display at origin 0.5 became 0.
 
 A scenario with `"engine_only": true` (the `approval-*`, `approvals-off`, `enforce-*` and `hide-*` scenarios, and `lock-held`) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
 
-A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `sys_desktop_lock` find the per-user desktop lock held by that holder; absent, it is free. `record.py` accepts and ignores it. Departure: screenshots, zooms, batches, `open_application` and every input tool take the lock, for the life of the process, and are refused while another server holds it (`lock-held`); Python had no lock.
+A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `sys_desktop_lock` find the per-user desktop lock held by that holder; absent, it is free. `record.py` accepts and ignores it. Departure: screenshots, zooms, batches, `open_application` and every input tool take the lock, for the life of the process, and are refused while another server holds it (`lock-held`); Python had no lock. The lock is a `flock` on `computer-use-macosx-UID.lock` in the user's temporary directory: on the Mac the per-user one `confstr(_CS_DARWIN_USER_TEMP_DIR)` names (`/var/folders/.../T`), which no other user can write, and elsewhere `$TMPDIR`, or `/tmp` without it (`sys_desktop_lock_path` in `src/sys_files.c`, checked by `sys_files_unit.c`). It is opened with `O_NOFOLLOW` and used only when it is a regular file this user owns.
 
 A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 
@@ -379,6 +431,11 @@ backend, on a pipe (`runner-live --live`):
 - `batch-signal`'s batch of 20 `cursor_position` steps, with SIGTERM once two
   have run, during the pacing: exit 0, fewer than 20 steps, no reply to the
   batch, and the only backend call after the last step is `unhide_apps`.
+- `approval-eof` with SIGTERM while the approval waits: the panel is
+  closed, the hidden apps shown again, nothing more is written, exit 0.
+  And with the reader of stdout gone before end of input: `panel_close`
+  then `unhide_apps` are the last calls, before the cancellation's write
+  fails, and the exit is 0.
 - `eof-unhide`'s screenshot with `CU_MAVERICKS_UNHIDE_IDLE=1` and stdin held
   open for 3 s: `unhide_apps` is called once, before EOF.
 

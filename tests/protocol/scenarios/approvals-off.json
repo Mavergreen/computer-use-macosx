@@ -2,13 +2,15 @@
 "engine_only": true,
 "host_bundles": [],
 "host_reason": "no app among the ancestors",
-"env": {"CU_MAVERICKS_APPROVALS": "off"},
+"env": {"CU_MAVERICKS_APPROVALS": "off", "CU_MAVERICKS_DENY": "com.apple.TextEdit"},
 "listdir": {},
-"canned": {},
+"canned": {
+ "resolve_app": [null, []]
+},
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
- "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"TextEdit\"],\"reason\":\"Edit a note.\",\"clipboardRead\":true}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"TextEdit\",\"Nothing\"],\"reason\":\"Edit a note.\",\"clipboardRead\":true}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"a\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"b\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}"

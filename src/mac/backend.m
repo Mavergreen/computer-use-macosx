@@ -1752,12 +1752,21 @@ keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owne
     return OWNER_APP;
 }
 
+/* This process's panel is never hidden; an app without a bundle id cannot
+   be named to hide; and the furniture is the system's. */
+bool keys_window_hideable(int64_t layer, double alpha, bool own, const char *owner_bundle)
+{
+    size_t k;
+    if (own || layer < kCGNormalWindowLevel || layer >= kCGMainMenuWindowLevel || alpha <= 0.01) return false;
+    if (!owner_bundle || !*owner_bundle) return false;
+    for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
+        if (strcmp(owner_bundle, FURNITURE[k]) == 0) return false;
+    return true;
+}
+
 #ifndef CU_BACKEND_RECORD_EVENTS
-/* The bundle ids of the apps with a visible window on screen below the
-   menu bar's level (normal, floating, modal and utility windows: not the
-   menu bar, status items or the desktop), each once, malloc'd. Left out:
-   this process, whose panel is never hidden; the system's furniture; and
-   an app without a bundle id, which cannot be named to hide. */
+/* The bundle ids of the apps with a hideable window on screen
+   (keys_window_hideable), each once, malloc'd. */
 static char **shown_apps(size_t *n)
 {
     CFArrayRef raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly |
@@ -1773,18 +1782,16 @@ static char **shown_apps(size_t *n)
         int64_t layer = whole(info_num(w, kCGWindowLayer, 0));
         pid_t pid = (pid_t)info_num(w, kCGWindowOwnerPID, 0);
         char *b;
-        bool furniture = false, dup = false;
-        if (pid == self || layer < kCGNormalWindowLevel || layer >= kCGMainMenuWindowLevel) continue;
-        if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
+        bool dup = false;
+        /* The cheap tests first: bundle_of_pid asks AppKit. */
+        if (!keys_window_hideable(layer, info_num(w, kCGWindowAlpha, 1.0), pid == self, "-")) continue;
         b = bundle_of_pid(pid);
-        if (!b || !*b) {
+        if (!keys_window_hideable(layer, 1.0, false, b)) {
             free(b);
             continue;
         }
-        for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
-            if (strcmp(b, FURNITURE[k]) == 0) furniture = true;
         for (k = 0; k < *n && !dup; k++) dup = strcmp(out[k], b) == 0;
-        if (furniture || dup) free(b);
+        if (dup) free(b);
         else out[(*n)++] = b;
     }
     if (raw) CFRelease(raw);
@@ -1935,6 +1942,7 @@ bool cu_list_window_locations(const char *const *bundle_ids, size_t n, cu_window
             win->height = bh;
             win->number = whole(info_num(w, kCGWindowNumber, 0));
             win->layer = whole(info_num(w, kCGWindowLayer, 0));
+            win->hideable = keys_window_hideable(win->layer, info_num(w, kCGWindowAlpha, 1.0), pid == getpid(), bid);
         }
         for (c = 0; c < ncache; c++) free(cache[c].bundle_id);
         free(cache);
@@ -2465,7 +2473,10 @@ OUT_OF_LINE static id alloc_panel(CGFloat width, CGFloat height, NSView *content
     [(NSPanel *)p setHidesOnDeactivate:NO];
     [(NSPanel *)p setFloatingPanel:YES];
     [(NSPanel *)p setLevel:NSFloatingWindowLevel];
-    [(NSPanel *)p setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
+    /* On every space, and over an app in full screen (10.7+), so that the
+       person sees it wherever they are. */
+    [(NSPanel *)p setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                        NSWindowCollectionBehaviorFullScreenAuxiliary];
     [(NSPanel *)p setDelegate:g_panel_target];
     [(NSPanel *)p center];
     return p;

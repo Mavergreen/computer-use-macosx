@@ -150,6 +150,25 @@ static void check_unresolved(void)
           strstr(g_log, "CU_MAVERICKS_APPS") && strstr(g_log, "CU_MAVERICKS_DENY") && strstr(g_log, "Nothing"));
 }
 
+/* With approvals off (the spec's wild west switch) every app listed is
+   granted at full, a name that resolves to no one app is granted as
+   given, and the deny list is neither applied nor resolved. */
+static void check_off(void)
+{
+    unset_all();
+    setenv("CU_MAVERICKS_APPROVALS", "off", 1);
+    setenv("CU_MAVERICKS_APPS", "Safari,Nothing,com.apple.TextEdit", 1);
+    setenv("CU_MAVERICKS_DENY", "com.apple.TextEdit,Safari", 1);
+    check("seeding with approvals off", seed("{\"resolve_app\": [null, [], null]}"));
+    check("off: Safari is granted at full, not its category's view",
+          granted_at("com.apple.Safari", CU_TIER_FULL));
+    check("off: a name that resolves to no app is granted as given", granted_at("Nothing", CU_TIER_FULL));
+    check("off: an app on both lists is granted, the deny list being ignored",
+          granted_at("com.apple.TextEdit", CU_TIER_FULL));
+    check("off: the deny list's being ignored is logged",
+          strstr(g_log, "CU_MAVERICKS_DENY") != NULL && strstr(g_log, "off") != NULL);
+}
+
 static void check_flags(void)
 {
     unset_all();
@@ -234,6 +253,7 @@ int main(int argc, char **argv)
     check_apps();
     check_both_lists();
     check_unresolved();
+    check_off();
     check_flags();
     check_set();
     check_env();

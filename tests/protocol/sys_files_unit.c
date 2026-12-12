@@ -5,6 +5,7 @@
    x%FF), which is asked of the filesystem itself. */
 
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE    /* confstr's _CS_DARWIN_USER_TEMP_DIR, as in src/sys_files.c */
 
 #include <errno.h>
 #include <fcntl.h>
@@ -18,8 +19,10 @@
 
 #include "../../src/sys.h"
 
-/* sys_files.c's lock on a path of the test's choosing. */
+/* sys_files.c's lock on a path of the test's choosing, and the path
+   sys_desktop_lock uses. */
 bool sys_desktop_lock_at(const char *path, const char *who, char **holder);
+char *sys_desktop_lock_path(void);
 
 static int failures, checks;
 
@@ -67,6 +70,42 @@ static int renamed(const char *dir)
     struct stat st;
     snprintf(path, sizeof path, "%s/x%%FF.app", dir);
     return lstat(path, &st) == 0;
+}
+
+/* The lock is in the user's temporary directory (the spec's "One driver
+   at a time"): on the Mac the per-user one confstr names, whatever
+   $TMPDIR says; elsewhere $TMPDIR, then /tmp. */
+static void check_desktop_lock_path(void)
+{
+    char want[1200], *got;
+    const char *saved = getenv("TMPDIR");
+    char *keep = saved ? strdup(saved) : NULL;
+#ifdef _CS_DARWIN_USER_TEMP_DIR
+    char dir[1024];
+    size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, dir, sizeof dir);
+    check(n > 1 && n <= sizeof dir, "confstr names the user's temporary directory");
+    n = strlen(dir);
+    while (n > 1 && dir[n - 1] == '/') dir[--n] = 0;
+    snprintf(want, sizeof want, "%s/computer-use-macosx-%lu.lock", dir, (unsigned long)getuid());
+    setenv("TMPDIR", "/tmp/cu-elsewhere/", 1);
+    got = sys_desktop_lock_path();
+    check(strcmp(got, want) == 0, "the lock is in confstr's per-user temporary directory, not $TMPDIR");
+    free(got);
+#else
+    setenv("TMPDIR", "/tmp/cu-elsewhere/", 1);
+    snprintf(want, sizeof want, "/tmp/cu-elsewhere/computer-use-macosx-%lu.lock", (unsigned long)getuid());
+    got = sys_desktop_lock_path();
+    check(strcmp(got, want) == 0, "the lock is in $TMPDIR");
+    free(got);
+    unsetenv("TMPDIR");
+    snprintf(want, sizeof want, "/tmp/computer-use-macosx-%lu.lock", (unsigned long)getuid());
+    got = sys_desktop_lock_path();
+    check(strcmp(got, want) == 0, "the lock is in /tmp without $TMPDIR");
+    free(got);
+#endif
+    if (keep) setenv("TMPDIR", keep, 1);
+    else unsetenv("TMPDIR");
+    free(keep);
 }
 
 /* The desktop lock: a forked child takes it and waits on a pipe (and an
@@ -181,6 +220,7 @@ int main(void)
     rm(dir, "Caf\xc3\xa9.app");
     rm(dir, "\xf0\x9f\x98\x80.app");
     if (raw_made) rm(dir, "x\xff.app");
+    check_desktop_lock_path();
     check_desktop_lock_symlink(dir);
     check_desktop_lock(dir);
     check(rmdir(dir) == 0, "the directory was left as found");

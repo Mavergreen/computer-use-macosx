@@ -289,9 +289,9 @@ static bool get_display(yyjson_val *v, bool *has, uint32_t *id, const char *what
 static bool conv_window(yyjson_val *v, cu_window *w, const char *what, cu_error *err)
 {
     static const char *const keys[] = { "bundleId", "ownerName", "windowTitle", "displayId",
-                                        "bounds", "windowNumber", "layer", NULL };
+                                        "bounds", "windowNumber", "layer", "hideable", NULL };
     static const char *const bounds_keys[] = { "x", "y", "width", "height", NULL };
-    yyjson_val *b;
+    yyjson_val *b, *h;
     char bw[96];
     w->bundle_id = w->owner_name = w->title = NULL;
     snprintf(bw, sizeof bw, "%s's bounds", what);
@@ -301,8 +301,18 @@ static bool conv_window(yyjson_val *v, cu_window *w, const char *what, cu_error 
         (b = field(v, "bounds", what, err)) != NULL && only_keys(b, bounds_keys, bw, err) &&
         get_int(b, "x", &w->x, bw, err) && get_int(b, "y", &w->y, bw, err) &&
         get_int(b, "width", &w->width, bw, err) && get_int(b, "height", &w->height, bw, err) &&
-        get_int(v, "windowNumber", &w->number, what, err) && get_int(v, "layer", &w->layer, what, err))
-        return true;
+        get_int(v, "windowNumber", &w->number, what, err) && get_int(v, "layer", &w->layer, what, err)) {
+        /* "hideable" (engine-only scenarios) overrides the rule's default:
+           a layer below the menu bar's and a bundle id. The fake has no
+           furniture and no window of its own. */
+        h = yyjson_obj_get(v, "hideable");
+        if (h && !yyjson_is_bool(h)) {
+            cu_error_set(err, "%s's hideable must be true or false", what);
+        } else {
+            w->hideable = h ? yyjson_get_bool(h) : w->layer >= 0 && w->layer < 24 && w->bundle_id && *w->bundle_id;
+            return true;
+        }
+    }
     free(w->bundle_id);
     free(w->owner_name);
     free(w->title);

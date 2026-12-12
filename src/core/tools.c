@@ -247,11 +247,24 @@ static bool grant_allows(const char *bundle_id, act_kind kind, grant_state *stat
 }
 
 /* The refusal for an app grant_allows turned down, naming it as name says
-   (malloc'd, freed here): the spec's three sentences. */
-static void refuse_app(tool_out *out, char *name, grant_state state, cu_tier tier)
+   (malloc'd, freed here): the spec's three sentences. A denial that lasts
+   (the person's, or CU_MAVERICKS_DENY's) says so, since request_access
+   will not ask again. When the app is in front (in_front), the refusal
+   also says that a screenshot hides it, as it hides every app not
+   granted; not for an app the server cannot identify, which it cannot
+   hide. */
+static void refuse_app(tool_out *out, char *name, const char *bundle_id, grant_state state, cu_tier tier,
+                       bool in_front)
 {
-    if (state != GRANT_GRANTED)
-        out_error(out, "%s is not granted for this session " EM_DASH " call request_access.", name);
+    const char *why = state == GRANT_DENIED ? grants_reason(bundle_id) : NULL;
+    bool hideable = in_front && *bundle_id;
+    if (state == GRANT_DENIED)
+        out_error(out, "%s was denied for this session%s%s.", name,
+                  why && strcmp(why, GRANTS_DENY_LIST_REASON) == 0 ? " by CU_MAVERICKS_DENY" : "",
+                  hideable ? " " EM_DASH " take a screenshot to hide it" : "");
+    else if (state != GRANT_GRANTED)
+        out_error(out, "%s is not granted for this session " EM_DASH " call request_access%s.", name,
+                  hideable ? ", or take a screenshot to hide it" : "");
     else if (tier == CU_TIER_VIEW)
         out_error(out, "%s is granted view-only " EM_DASH " clicking and typing are refused.", name);
     else
@@ -312,10 +325,9 @@ bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *er
     }
     *blocked = true;
     named = *front ? quoted_app_name(front, &name, err) : plain_name("An app this server cannot identify", &name);
+    if (named) refuse_app(out, name, front, state, tier, true);
     free(front);
-    if (!named) return false;
-    refuse_app(out, name, state, tier);
-    return true;
+    return named;
 }
 
 bool app_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
@@ -349,16 +361,15 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
     *blocked = true;
     /* Nothing that could be granted owns it: refused, never let through. */
     named = *owner ? quoted_app_name(owner, &name, err) : plain_name("An unknown window", &name);
+    if (named) refuse_app(out, name, owner, state, tier, false);
     free(owner);
-    if (!named) return false;
-    refuse_app(out, name, state, tier);
-    return true;
+    return named;
 }
 
 /* Whether a window of the list is one this hide takes off the screen: a
-   normal-level window of a host, or, with others, of any app not kept.
-   Without others the list holds only the hosts' windows. *host_shown: a
-   host's was among them. */
+   hideable window (the backend's rule, the one cu_hide_apps follows) of a
+   host, or, with others, of any app not kept. Without others the list
+   holds only the hosts' windows. *host_shown: a host's was among them. */
 static bool hide_takes_off(const cu_window *w, size_t n, const char *const *keep, size_t nkeep, bool others,
                            bool *host_shown)
 {
@@ -367,12 +378,11 @@ static bool hide_takes_off(const cu_window *w, size_t n, const char *const *keep
     *host_shown = false;
     for (i = 0; i < n; i++) {
         bool kept = false;
-        if (w[i].layer != 0) continue;
-        if (!others || (w[i].bundle_id && is_host(w[i].bundle_id))) {
+        if (!w[i].hideable || !w[i].bundle_id) continue;
+        if (!others || is_host(w[i].bundle_id)) {
             *host_shown = any = true;
             continue;
         }
-        if (!w[i].bundle_id || !*w[i].bundle_id) continue;
         for (k = 0; k < nkeep && !kept; k++) kept = strcmp(w[i].bundle_id, keep[k]) == 0;
         if (!kept) any = true;
     }
@@ -710,7 +720,7 @@ static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked
                        "this client session.", m[0].display_name);
     } else if (*blocked) {
         text_putf(&t, "\"%s\"", m[0].display_name);
-        refuse_app(out, t.s, state, tier);
+        refuse_app(out, t.s, m[0].bundle_id, state, tier, false);
     } else {
         *launch = m[0].bundle_id;
         m[0].bundle_id = NULL;

@@ -64,9 +64,12 @@ bool core_env_read(core_env *env, cu_error *err)
     return true;
 }
 
+static bool g_shutting_down;    /* core_shutdown has begun */
+
 void core_init(const core_env *env)
 {
     cu_error err;
+    g_shutting_down = false;
     free(g_session.client_name);
     memset(&g_session, 0, sizeof g_session);
     g_session.idle_unhide = env->idle_unhide;
@@ -441,8 +444,6 @@ void core_answer(yyjson_val *id, const char *text, size_t n)
     yyjson_mut_doc_free(doc);
 }
 
-/* Runs the tool into msg's result. False when the call is not to be
-   answered now: it started an approval, which answers it later. */
 /* Takes the desktop lock, once a process: later calls skip the syscall.
    False, with the refusal in out, when another session has it or the lock
    file cannot be used. */
@@ -467,6 +468,8 @@ static bool desktop_lock_taken(tool_out *out, const tool_def *tool)
     return false;
 }
 
+/* Runs the tool into msg's result. False when the call is not to be
+   answered now: it started an approval, which answers it later. */
 static bool call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *id, yyjson_val *params)
 {
     yyjson_val *name = arg_get(params, "name"), *args = arg_get(params, "arguments");
@@ -626,11 +629,20 @@ void core_timer_fire(void)
     approval_fire();
 }
 
+/* Nothing is written until the panel is down and the hidden apps are
+   shown again: a client that has gone makes the write fail, and the failed
+   write ends the process (sys_write_stdout), which must not leave the
+   person's apps hidden. That failure calls core_shutdown again, which then
+   does nothing. */
 void core_shutdown(void)
 {
     cu_error err;
+    if (g_shutting_down) return;
+    g_shutting_down = true;
+    approval_close_panel();
+    if (g_session.we_hid) {
+        if (!cu_unhide_apps(&err)) sys_log("unhide at exit failed: %s", err.text);
+        g_session.we_hid = false;
+    }
     approval_withdraw();
-    if (!g_session.we_hid) return;
-    if (!cu_unhide_apps(&err)) sys_log("unhide at exit failed: %s", err.text);
-    g_session.we_hid = false;
 }

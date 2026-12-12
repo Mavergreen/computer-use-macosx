@@ -3,7 +3,18 @@
 "host_bundle": "com.example.Host",
 "env": {},
 "listdir": {},
-"canned": {},
+"canned": {
+ "list_window_locations": [[
+  {"bundleId": "com.apple.Preview", "ownerName": "Preview", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 1, "layer": 0},
+  {"bundleId": "com.apple.Preview", "ownerName": "Preview", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 2, "layer": 0},
+  {"bundleId": "com.apple.Mail", "ownerName": "Mail", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 3, "layer": 3},
+  {"bundleId": "", "ownerName": "agent", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 4, "layer": 0},
+  {"bundleId": "com.example.Status", "ownerName": "Status", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 5, "layer": 25},
+  {"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 6, "layer": 0},
+  {"bundleId": "com.example.Host", "ownerName": "Host", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 7, "layer": 0},
+  {"bundleId": "com.apple.dock", "ownerName": "dock", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 0, "width": 100, "height": 100}, "windowNumber": 8, "layer": 20, "hideable": false}
+ ]]
+},
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",

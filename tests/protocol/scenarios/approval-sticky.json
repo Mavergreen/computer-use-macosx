@@ -3,7 +3,9 @@
 "host_bundle": "com.example.Host",
 "env": {},
 "listdir": {},
-"canned": {},
+"canned": {
+ "frontmost_bundle": ["com.apple.TextEdit"]
+},
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
@@ -12,6 +14,8 @@
  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"TextEdit\"],\"reason\":\"Edit a note.\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Preview\"],\"reason\":\"Edit a note.\"}}}",
  {"panel": "deny"},
- "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Preview\"],\"reason\":\"Edit a note.\"}}}"
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Preview\"],\"reason\":\"Edit a note.\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"left_click\",\"arguments\":{\"coordinate\":[10,10]}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"TextEdit\"}}}"
 ]
 }

@@ -55,6 +55,13 @@ typedef struct {
     int64_t x, y, width, height;    /* bounds, in points */
     int64_t number;
     int64_t layer;                  /* 0 is the normal application layer */
+    /* One cu_hide_apps takes off the screen when its app is neither kept
+       nor already hidden: visible, below the menu bar's level (normal,
+       floating, modal and utility windows, layers 0 to 23), and owned by
+       an app with a bundle id that is not this process or the system's
+       furniture (the Dock, SystemUIServer, Spotlight, Notification
+       Center). The same rule picks the apps cu_hide_apps hides. */
+    bool hideable;
 } cu_window;
 
 /* What open_application found: whether it launched, and whether the app
@@ -122,8 +129,8 @@ bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *
 /* app: a display name or a bundle id. */
 bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err);
 /* Hides the hosts (every host cu_hosts last returned, even one in keep),
-   and when others is true every app with an on-screen window (regular or
-   LSUIElement) that is not in keep and is not this process. Never hides,
+   and when others is true every app with a hideable on-screen window
+   (cu_window's rule; regular or LSUIElement) that is not in keep. Never hides,
    or later unhides, an app the user had hidden; one the engine hid and the
    user showed again is hidden again. *count: how many apps are hidden now,
    the hosts each counted (hidden by either, or not running) and then every

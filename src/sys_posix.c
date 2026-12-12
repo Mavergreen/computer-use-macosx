@@ -109,11 +109,12 @@ void sys_log(const char *fmt, ...)
     fputc('\n', g_log);
 }
 
-/* One reply and its newline, to fd 1. main() leaves SIGPIPE at SIG_DFL, so
-   a write to a closed pipe kills the process before EPIPE is returned, as
-   it did in Python. The EPIPE and EBADF branch ends the session with the
-   host unhidden and exit 0 where the signal is ignored or fd 1 is closed.
-   Any other write error is logged, the host unhidden, and the exit is 1. */
+/* One reply and its newline, to fd 1. The main loops ignore SIGPIPE
+   (loop_catch_signals), so a write to a closed pipe fails with EPIPE. The
+   EPIPE and EBADF branch ends the session with the hidden apps shown again
+   and exit 0. Any other write error is logged, the apps shown again, and
+   the exit is 1. core_shutdown writes last, so a write of its own that
+   fails comes back here only to exit. */
 void sys_write_stdout(const char *line, size_t n)
 {
     char *buf = malloc(n + 1);

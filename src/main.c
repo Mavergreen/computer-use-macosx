@@ -4,7 +4,6 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,8 +39,6 @@ int main(int argc, char **argv)
     core_env env;
     cu_error err;
     char *args;
-    /* A client that closes its end of stdout ends the process. */
-    signal(SIGPIPE, SIG_DFL);
     cu_backend_init();
     if (!sys_open_log(sys_home())) {
         fprintf(stderr, "computer-use-macosx: cannot open the log: %s\n", strerror(errno));
