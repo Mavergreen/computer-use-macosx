@@ -6,6 +6,8 @@
 "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}"
 ],
 "calls": [
+["resolve_app", {"name": "com.apple.finder"}],
+["app_tier", {"bundle_id": "com.apple.finder"}],
 ["read_clipboard", {}],
 ["read_clipboard", {}]
 ],

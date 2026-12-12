@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder,Cafe\u0301"},
 "listdir": {
  "/Applications": ["Cafe\u0301.app", "Safari.app"]
 },

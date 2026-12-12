@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder"},
 "listdir": {},
 "canned": {
  "screenshot": [{"base64": "SU1H", "width": 1600, "height": 1000, "displayId": 69731906, "originX": 0, "originY": 0, "displayWidth": 2880, "displayHeight": 1800}, {"base64": "SU1H", "width": 1440, "height": 900, "displayId": 69731906, "originX": 0, "originY": 0, "displayWidth": 1440, "displayHeight": 900}],

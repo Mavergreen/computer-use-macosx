@@ -978,6 +978,14 @@ static const keycode_entry KEYCODES[] = {
     { "command", 55 }, { "cmd", 55 }, { "meta", 55 }, { "fn", 63 },
 };
 
+/* backend.h's CU_MOD_* are Quartz's flags, which the core matches against
+   (the system key combos). */
+typedef char cu_mod_bits_are_quartz_flags[(CU_MOD_SHIFT == kCGEventFlagMaskShift &&
+                                           CU_MOD_CONTROL == kCGEventFlagMaskControl &&
+                                           CU_MOD_ALT == kCGEventFlagMaskAlternate &&
+                                           CU_MOD_COMMAND == kCGEventFlagMaskCommand &&
+                                           CU_MOD_FN == kCGEventFlagMaskSecondaryFn) ? 1 : -1];
+
 typedef struct { const char *name; CGEventFlags flag; } modifier_entry;
 
 static const modifier_entry MODIFIER_FLAGS[] = {
@@ -1625,53 +1633,6 @@ static int64_t floordiv(int64_t x, int64_t y)
     return q;
 }
 
-/* Whether the running application with this pid is a host. */
-OUT_OF_LINE static bool pid_is_host(pid_t pid)
-{
-    NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-    char *bid;
-    size_t i;
-    bool host = false;
-    if (!a) return false;
-    bid = app_bundle(a);
-    for (i = 0; i < g_hosts.n && !host; i++) host = strcmp(bid, g_hosts.bundles[i]) == 0;
-    free(bid);
-    return host;
-}
-
-/* The topmost normal window holding the point, if it is the host's. Menus
-   and overlays (other layers) and nearly transparent windows are passed
-   over. */
-bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err)
-{
-    @autoreleasepool {
-        CFArrayRef raw;
-        CFIndex i, n;
-        (void)err;
-        *hit = false;
-        if (!g_hosts.n) return true;
-        raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
-                                         kCGNullWindowID);
-        n = raw ? CFArrayGetCount(raw) : 0;
-        for (i = 0; i < n; i++) {
-            CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
-            double bx, by, bw, bh;
-            if (whole(info_num(w, kCGWindowLayer, 0)) != 0) continue;
-            if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
-            b = info_get(w, kCGWindowBounds);
-            bx = info_num(b, CFSTR("X"), 0);
-            by = info_num(b, CFSTR("Y"), 0);
-            bw = info_num(b, CFSTR("Width"), 0);
-            bh = info_num(b, CFSTR("Height"), 0);
-            if (!(bx <= x && x < bx + bw && by <= y && y < by + bh)) continue;
-            *hit = pid_is_host((pid_t)info_num(w, kCGWindowOwnerPID, 0));
-            break;
-        }
-        if (raw) CFRelease(raw);
-        return true;
-    }
-}
-
 typedef struct { pid_t pid; char *bundle_id; } pid_bundle;
 
 /* The bundle id of the running application with this pid, "" when it has
@@ -1682,6 +1643,80 @@ OUT_OF_LINE static char *bundle_of_pid(pid_t pid)
         NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
         if (!a) return NULL;
         return app_bundle(a);
+    }
+}
+
+/* Whether a window's owner name is the window server's. */
+static bool is_window_server(CFTypeRef name)
+{
+    return name && CFGetTypeID(name) == CFStringGetTypeID() &&
+           CFStringCompare((CFStringRef)name, CFSTR("Window Server"), 0) == kCFCompareEqualTo;
+}
+
+/* Apps whose windows are the system's furniture, which cu_owner_at_point
+   counts as the Finder's: the Dock (and its desktop picture), the menu
+   extras, Spotlight and Notification Center. */
+static const char *const FURNITURE[] = {
+    "com.apple.dock", "com.apple.systemuiserver", "com.apple.Spotlight", "com.apple.notificationcenterui",
+};
+
+/* The topmost visible window holding the point decides, front to back as
+   the window server lists them, desktop elements included:
+     - the window server's own windows: at the menu bar's level and above
+       (the menu bar, open menus) the frontmost app, below the normal level
+       (the desktop) the Finder, and otherwise unknown;
+     - the furniture above, and any window at the status-item level (menu
+       extras of other apps), the Finder;
+     - any other window, its owner's bundle id ("" when it has none).
+   Open menus of an app belong to its pid, so they count as that app's. */
+bool cu_owner_at_point(double x, double y, char **bundle_id, cu_error *err)
+{
+    @autoreleasepool {
+        CGWindowLevel menu_level = CGWindowLevelForKey(kCGMainMenuWindowLevelKey);
+        CGWindowLevel status_level = CGWindowLevelForKey(kCGStatusWindowLevelKey);
+        CFArrayRef raw;
+        CFIndex i, n;
+        *bundle_id = NULL;
+        raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+        n = raw ? CFArrayGetCount(raw) : 0;
+        for (i = 0; i < n && !*bundle_id; i++) {
+            CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
+            double bx, by, bw, bh;
+            int64_t layer = whole(info_num(w, kCGWindowLayer, 0));
+            char *owner;
+            size_t k;
+            if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
+            b = info_get(w, kCGWindowBounds);
+            bx = info_num(b, CFSTR("X"), 0);
+            by = info_num(b, CFSTR("Y"), 0);
+            bw = info_num(b, CFSTR("Width"), 0);
+            bh = info_num(b, CFSTR("Height"), 0);
+            if (!(bx <= x && x < bx + bw && by <= y && y < by + bh)) continue;
+            owner = bundle_of_pid((pid_t)info_num(w, kCGWindowOwnerPID, 0));
+            if (owner && is_window_server(info_get(w, kCGWindowOwnerName))) {
+                free(owner);
+                owner = NULL;
+            }
+            if (!owner) {
+                /* No application: the window server. */
+                if (layer >= menu_level) {
+                    if (raw) CFRelease(raw);
+                    return cu_frontmost_bundle(bundle_id, err);
+                }
+                *bundle_id = xstrdup(layer < 0 ? "com.apple.finder" : "");
+                break;
+            }
+            for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
+                if (strcmp(owner, FURNITURE[k]) == 0) break;
+            if (k < sizeof FURNITURE / sizeof *FURNITURE || layer == status_level) {
+                free(owner);
+                owner = xstrdup("com.apple.finder");
+            }
+            *bundle_id = owner;
+        }
+        if (raw) CFRelease(raw);
+        if (!*bundle_id) *bundle_id = xstrdup("");
+        return true;
     }
 }
 

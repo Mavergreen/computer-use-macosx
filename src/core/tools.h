@@ -87,12 +87,16 @@ void out_image(tool_out *out, const char *base64);
 void json_string(text *t, const char *s, size_t n);
 bool json_value(text *t, yyjson_val *v, int depth);
 
-/* ---- The host terminal (tools.c) -------------------------------------------
+/* ---- The guards (tools.c) -------------------------------------------------
    The apps hosting the client session (backend.h's cu_hosts) must never
-   receive the model's input. Each guard returns false with err set when the
-   backend fails, and sets *blocked, with an isError item in out, when the
-   input must not go ahead. The hosts are asked for once per tool call: core.c
-   clears g_session.hosts_fresh before each. */
+   receive the model's input, and the rest only as their grants allow
+   (grants.h): the frontmost app must be granted at a tier that allows the
+   input, and for pointer input so must the app owning what is at the
+   point. The host check comes first, keeping its wording, and with
+   approvals off it is the only one. Each guard returns false with err set
+   when the backend fails, and sets *blocked, with an isError item in out,
+   when the input must not go ahead. The hosts are asked for once per tool
+   call: core.c clears g_session.hosts_fresh before each. */
 
 /* Asks the backend for the hosts into g_session, unless it was asked during
    this tool call. */
@@ -101,18 +105,22 @@ bool hosts_refresh(cu_error *err);
    guarded."; malloc'd. NULL when there is a host, or nothing to say. */
 char *host_notice(void);
 
-/* A host has keyboard focus. */
-bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err);
-/* A host's window is at the point, in global points. action names the
-   input for the message ("Click"). */
-bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err);
+/* What the input needs: the click tier for the pointer, full for keys. */
+typedef enum { ACT_POINTER, ACT_KEYS } act_kind;
+
+/* The frontmost app is a host, or not granted for this kind of input. */
+bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *err);
+/* What is at the point, in global points, is a host's window, or belongs
+   to an app not granted for the pointer. action names the input for the
+   message ("Click"). */
+bool app_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err);
 /* Hides the hosts. *appeared, if wanted: one was on screen and this call
    hid it. */
 bool host_hide(bool *appeared, cu_error *err);
 /* The hosts' names for people, or their bundle ids; malloc'd. */
 bool host_name(char **name, cu_error *err);
 /* The focus check, then the hide: what every input tool does first. */
-bool host_guard_input(tool_out *out, bool *blocked, cu_error *err);
+bool app_guard_input(act_kind kind, tool_out *out, bool *blocked, cu_error *err);
 /* left_mouse_down left the button held: release it before a click or drag. */
 bool release_held_button(cu_error *err);
 

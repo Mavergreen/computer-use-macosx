@@ -20,6 +20,11 @@ Scenario format (tests/protocol/scenarios/*.json):
                U+DC80..U+DCFF stand for raw bytes that are not UTF-8. os.path.expanduser returns its argument unchanged, so
                the home directory is spelled "~" ("~/Applications").
   canned       cu function -> queue of results, or {"raise": [Type, msg]}.
+  engine_canned  as canned, for the native engine's fake alone, which takes
+               it in place of canned's queue for the same call: for calls
+               the engines make a different number of times (the grant
+               checks ask for the frontmost app where Python, with no
+               host, did not). Ignored here.
   input        each entry is one stdin line (no newline), {"idle": N}, or
                {"host_bundles": [...], "host_reason": "..."}, which changes
                the host from there on, as host_bundles does at the start,
@@ -137,7 +142,7 @@ def main(argv):
     with open(scenario_path) as f:
         scenario = json.load(f)
     unknown = set(scenario) - set(["host_bundle", "host_bundles", "host_reason", "env", "listdir", "canned",
-                                 "input", "exemptions", "engine_only"])
+                                 "input", "exemptions", "engine_only", "engine_canned"])
     if unknown:
         sys.stderr.write("record.py: unknown scenario keys: %s\n" % sorted(unknown))
         return 2

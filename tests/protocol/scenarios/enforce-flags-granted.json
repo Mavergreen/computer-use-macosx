@@ -1,0 +1,21 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.finder", "CU_MAVERICKS_GRANTS": "clipboardRead,systemKeyCombos"},
+"listdir": {},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"read_clipboard\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"write_clipboard\",\"arguments\":{\"text\":\"x\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+q\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"hold_key\",\"arguments\":{\"text\":\"cmd + Tab\",\"duration\":1}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+alt+esc\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"ctrl+cmd+q\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+shift+q\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"cmd+c\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"q\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"key\",\"arguments\":{\"text\":\"shift+tab\"}}}"
+]
+}

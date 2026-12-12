@@ -18,6 +18,7 @@
  "middle_click": null,
  "mouse_move": null,
  "open_application": {"launched": true, "activated": true},
+ "owner_at_point": "com.apple.finder",
  "panel_close": null,
  "panel_open": null,
  "parse_modifiers": 0,

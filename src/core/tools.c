@@ -1,5 +1,5 @@
-/* The tools: their descriptions and schemas for tools/list, the host
-   guards, and the tools that need no screen coordinates. */
+/* The tools: their descriptions and schemas for tools/list, the guards,
+   and the tools that need no screen coordinates. */
 
 #include <math.h>
 #include <stdarg.h>
@@ -11,6 +11,7 @@
 #include "../sys.h"
 #include "approval.h"
 #include "args.h"
+#include "grants.h"
 #include "text.h"
 #include "tools.h"
 
@@ -222,49 +223,132 @@ bool still_going(cu_error *err)
     return false;
 }
 
-bool host_focus_blocked(tool_out *out, bool *blocked, cu_error *err)
+/* Whether bundle_id is one of the hosts cu_hosts last answered. */
+static bool is_host(const char *bundle_id)
 {
-    char *front, *name;
-    size_t n, i;
-    bool named;
-    *blocked = false;
-    if (!still_going(err)) return false;
-    if (!guarded_hosts(&n, err)) return false;
-    if (!n) return true;
-    if (!cu_frontmost_bundle(&front, err)) return false;
-    for (i = 0; i < n && strcmp(front, g_session.hosts[i]) != 0; i++)
-        ;
-    *blocked = i < n;
-    /* With one host, its name is the hosts' name. */
-    named = !*blocked || (n == 1 ? host_name(&name, err) : app_name(front, &name, err));
-    free(front);
-    if (!named) return false;
-    if (!*blocked) return true;
-    out_error(out, "\"%s\" is not in the allowed applications and is currently in front. "
-                   "It is the terminal hosting this client session, so this input would be "
-                   "delivered to the client session itself. Bring your target application to "
-                   "the front first (e.g. with open_application), then retry.", name);
+    size_t i;
+    for (i = 0; i < g_session.nhosts; i++)
+        if (strcmp(bundle_id, g_session.hosts[i]) == 0) return true;
+    return false;
+}
+
+/* Whether the app's grant allows this kind of input; when not, *state and
+   *tier say why. */
+static bool grant_allows(const char *bundle_id, act_kind kind, grant_state *state, cu_tier *tier)
+{
+    *tier = CU_TIER_VIEW;
+    *state = *bundle_id ? grants_get(bundle_id, tier) : GRANT_UNDECIDED;
+    if (*state != GRANT_GRANTED) return false;
+    return *tier == CU_TIER_FULL || (*tier == CU_TIER_CLICK && kind == ACT_POINTER);
+}
+
+/* The refusal for an app grant_allows turned down, naming it as name says
+   (malloc'd, freed here): the spec's three sentences. */
+static void refuse_app(tool_out *out, char *name, grant_state state, cu_tier tier)
+{
+    if (state != GRANT_GRANTED)
+        out_error(out, "%s is not granted for this session " EM_DASH " call request_access.", name);
+    else if (tier == CU_TIER_VIEW)
+        out_error(out, "%s is granted view-only " EM_DASH " clicking and typing are refused.", name);
+    else
+        out_error(out, "%s is granted click-only " EM_DASH " typing and key presses are refused.", name);
     free(name);
+}
+
+/* "\"Name\"" for the running app with this bundle id; malloc'd. */
+static bool quoted_app_name(const char *bundle_id, char **quoted, cu_error *err)
+{
+    char *name;
+    text t = { NULL, 0, 0 };
+    if (!app_name(bundle_id, &name, err)) return false;
+    text_putf(&t, "\"%s\"", name);
+    free(name);
+    *quoted = t.s;
     return true;
 }
 
-bool host_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
+bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
-    char *name;
+    char *front, *name;
     size_t n;
+    bool named;
+    grant_state state;
+    cu_tier tier;
     *blocked = false;
     if (!still_going(err)) return false;
     if (!guarded_hosts(&n, err)) return false;
-    if (!n) return true;
-    if (!cu_host_window_at_point(x, y, blocked, err)) return false;
-    if (!*blocked) return true;
-    if (!host_name(&name, err)) return false;
-    out_error(out, "%s at these coordinates would land on \"%s\", which is not in the allowed "
-                   "applications " EM_DASH " it is the terminal hosting this client session, "
-                   "auto-hidden in screenshots but still on screen at that location. To interact "
-                   "with what the screenshot shows there, bring the target application forward "
-                   "with open_application, take a fresh screenshot, and retry.", action, name);
-    free(name);
+    if (!n && grants_off()) return true;
+    if (!cu_frontmost_bundle(&front, err)) return false;
+    if (n && is_host(front)) {
+        *blocked = true;
+        /* With one host, its name is the hosts' name. */
+        named = n == 1 ? host_name(&name, err) : app_name(front, &name, err);
+        free(front);
+        if (!named) return false;
+        out_error(out, "\"%s\" is not in the allowed applications and is currently in front. "
+                       "It is the terminal hosting this client session, so this input would be "
+                       "delivered to the client session itself. Bring your target application to "
+                       "the front first (e.g. with open_application), then retry.", name);
+        free(name);
+        return true;
+    }
+    /* An unknown frontmost app ("") passes, as it passed the host check
+       before approvals: refusing it would change the recorded replies of
+       host-guard, framing and simple-host. Pointer input still meets the
+       point check, which refuses an unknown owner. */
+    if (grants_off() || !*front || grant_allows(front, kind, &state, &tier)) {
+        free(front);
+        return true;
+    }
+    *blocked = true;
+    named = quoted_app_name(front, &name, err);
+    free(front);
+    if (!named) return false;
+    refuse_app(out, name, state, tier);
+    return true;
+}
+
+bool app_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err)
+{
+    char *owner, *name;
+    size_t n;
+    bool named;
+    grant_state state;
+    cu_tier tier;
+    *blocked = false;
+    if (!still_going(err)) return false;
+    if (!guarded_hosts(&n, err)) return false;
+    if (!n && grants_off()) return true;
+    if (!cu_owner_at_point(x, y, &owner, err)) return false;
+    if (n && is_host(owner)) {
+        free(owner);
+        *blocked = true;
+        if (!host_name(&name, err)) return false;
+        out_error(out, "%s at these coordinates would land on \"%s\", which is not in the allowed "
+                       "applications " EM_DASH " it is the terminal hosting this client session, "
+                       "auto-hidden in screenshots but still on screen at that location. To interact "
+                       "with what the screenshot shows there, bring the target application forward "
+                       "with open_application, take a fresh screenshot, and retry.", action, name);
+        free(name);
+        return true;
+    }
+    if (grants_off() || grant_allows(owner, ACT_POINTER, &state, &tier)) {
+        free(owner);
+        return true;
+    }
+    *blocked = true;
+    if (*owner) {
+        named = quoted_app_name(owner, &name, err);
+    } else {
+        /* Nothing that could be granted owns it: refused, never let through. */
+        name = malloc(sizeof "An unknown window");
+        if (!name) abort();
+        strcpy(name, "An unknown window");
+        named = true;
+    }
+    free(owner);
+    if (!named) return false;
+    refuse_app(out, name, state, tier);
     return true;
 }
 
@@ -296,9 +380,9 @@ bool host_hide(bool *appeared, cu_error *err)
     return still_going(err);
 }
 
-bool host_guard_input(tool_out *out, bool *blocked, cu_error *err)
+bool app_guard_input(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
-    if (!host_focus_blocked(out, blocked, err)) return false;
+    if (!app_focus_blocked(kind, out, blocked, err)) return false;
     if (*blocked) return true;
     return host_hide(NULL, err);
 }
@@ -317,6 +401,103 @@ bool release_held_button(cu_error *err)
 static bool t_request_access(yyjson_val *args, tool_out *out, cu_error *err)
 {
     return approval_request_access(args, out, err);
+}
+
+static void strip(const char **s, size_t *n);
+
+/* A grant flag the tool needs and the session lacks (approvals off grant
+   every flag): refused, naming the flag. */
+static bool flag_missing(unsigned flag, const char *what, const char *name, tool_out *out)
+{
+    if (grants_off() || (grants_flags() & flag)) return false;
+    out_error(out, "%s needs the %s grant " EM_DASH " call request_access with %s: true.", what, name, name);
+    return true;
+}
+
+/* The system key combos, which need the systemKeyCombos flag: a key and the
+   modifiers it must be pressed with, matched on the key's name and the
+   cu_parse_modifiers mask, which may hold more modifiers than these. So on
+   10.9 they cover:
+     - cmd+q, quit; cmd+shift+q and cmd+alt+shift+q, log out; ctrl+cmd+q,
+       lock the screen;
+     - cmd+alt+escape, force quit (and cmd+alt+shift+escape);
+     - cmd+tab and cmd+shift+tab, switch apps;
+     - the power key with anything: alone, the shut-down dialog; with ctrl,
+       ctrl+cmd, cmd+alt and ctrl+alt+cmd, the dialog, restart, sleep and
+       shut down;
+     - ctrl+eject, the shut-down dialog; ctrl+cmd+eject, restart;
+       ctrl+alt+cmd+eject, shut down; ctrl+shift+eject, display sleep;
+       cmd+alt+eject, sleep.
+   The Mac backend names no power or eject key today, so those combos fail
+   there anyway; they are listed so a later key table cannot open them. */
+static const struct { const char *key; uint64_t mods; } SYSTEM_COMBOS[] = {
+    { "q", CU_MOD_COMMAND },
+    { "escape", CU_MOD_COMMAND | CU_MOD_ALT },
+    { "esc", CU_MOD_COMMAND | CU_MOD_ALT },
+    { "tab", CU_MOD_COMMAND },
+    { "power", 0 },
+    { "eject", CU_MOD_CONTROL },
+    { "eject", CU_MOD_COMMAND | CU_MOD_ALT },
+};
+
+/* Whether the combo ("cmd+shift+q") is a system key combo. Its parts are
+   split on "+" and stripped as the backend does, leaving out empty ones;
+   the last is the key, lowercased, and what comes before it the modifiers,
+   which cu_parse_modifiers reads only when the key is on the list. A combo
+   the backend would refuse is not one: the press fails on its own. */
+static bool system_combo(const char *combo, size_t len)
+{
+    const char *key = NULL, *part;
+    size_t key_len = 0, key_at = 0, i = 0, j, k, part_len;
+    char lower[8];
+    uint64_t mods = 0;
+    cu_error ignored;
+    bool listed = false;
+    while (i <= len) {
+        for (j = i; j < len && combo[j] != '+'; j++)
+            ;
+        part = combo + i;
+        part_len = j - i;
+        strip(&part, &part_len);
+        if (part_len) {
+            key = part;
+            key_len = part_len;
+            key_at = i;
+        }
+        i = j + 1;
+    }
+    if (!key || key_len >= sizeof lower) return false;
+    for (k = 0; k < key_len; k++)
+        lower[k] = key[k] >= 'A' && key[k] <= 'Z' ? (char)(key[k] - 'A' + 'a') : key[k];
+    lower[key_len] = 0;
+    for (k = 0; k < sizeof SYSTEM_COMBOS / sizeof *SYSTEM_COMBOS; k++)
+        if (strcmp(lower, SYSTEM_COMBOS[k].key) == 0) listed = true;
+    if (!listed) return false;
+    if (key_at && !cu_parse_modifiers(combo, key_at - 1, &mods, &ignored)) return false;
+    for (k = 0; k < sizeof SYSTEM_COMBOS / sizeof *SYSTEM_COMBOS; k++)
+        if (strcmp(lower, SYSTEM_COMBOS[k].key) == 0 && (mods & SYSTEM_COMBOS[k].mods) == SYSTEM_COMBOS[k].mods)
+            return true;
+    return false;
+}
+
+/* key and hold_key: the focus check, then the systemKeyCombos flag for a
+   system combo, then the hide. */
+static bool keys_guard(const char *combo, size_t len, tool_out *out, bool *blocked, cu_error *err)
+{
+    text t = { NULL, 0, 0 };
+    if (!app_focus_blocked(ACT_KEYS, out, blocked, err)) return false;
+    if (*blocked) return true;
+    if (!grants_off() && !(grants_flags() & GRANT_FLAG_SYSTEM_KEYS) && system_combo(combo, len)) {
+        text_puts(&t, "\"");
+        text_put(&t, combo, len);
+        text_puts(&t, "\" is a system key combination, which needs the systemKeyCombos grant " EM_DASH
+                      " call request_access with systemKeyCombos: true.");
+        out_error_n(out, t.s, t.n);
+        free(t.s);
+        *blocked = true;
+        return true;
+    }
+    return host_hide(NULL, err);
 }
 
 /* What type types: a string as it is. A list types its leading items that
@@ -350,7 +531,7 @@ static bool t_type(yyjson_val *args, tool_out *out, cu_error *err)
     } else {
         return false;
     }
-    ok = host_guard_input(out, &blocked, err) && (blocked || cu_type_text(t.s, t.n, err));
+    ok = app_guard_input(ACT_KEYS, out, &blocked, err) && (blocked || cu_type_text(t.s, t.n, err));
     free(t.s);
     if (!ok) return false;
     if (blocked) return true;
@@ -377,7 +558,7 @@ static bool t_key(yyjson_val *args, tool_out *out, cu_error *err)
         return false;
     }
     if (repeat < -2147483647) repeat = -2147483647;   /* anything below 1 presses once */
-    ok = host_guard_input(out, &blocked, err) && (blocked || cu_key(combo, n, (int)repeat, err));
+    ok = keys_guard(combo, n, out, &blocked, err) && (blocked || cu_key(combo, n, (int)repeat, err));
     free(combo);
     if (!ok) return false;
     if (!blocked) out_text(out, "Key pressed.");
@@ -394,7 +575,7 @@ static bool t_hold_key(yyjson_val *args, tool_out *out, cu_error *err)
     if (arg_text(args, "text", &combo, &n, err) != ARG_OK) return false;
     seconds = seconds > 0 ? seconds : 0;      /* and NaN is 0 */
     seconds = seconds < 100 ? seconds : 100;
-    ok = host_guard_input(out, &blocked, err) && (blocked || cu_hold_key(combo, n, seconds, err));
+    ok = keys_guard(combo, n, out, &blocked, err) && (blocked || cu_hold_key(combo, n, seconds, err));
     free(combo);
     if (!ok) return false;
     if (!blocked) out_text(out, "Key held.");
@@ -428,23 +609,85 @@ static bool t_wait(yyjson_val *args, tool_out *out, cu_error *err)
     return true;
 }
 
+/* "Could not open "APP". ..." */
+static void could_not_open(tool_out *out, const char *app, size_t n)
+{
+    text t = { NULL, 0, 0 };
+    text_puts(&t, "Could not open \"");
+    text_put(&t, app, n);
+    text_puts(&t, "\". Check the name or bundle id " EM_DASH " installed apps are listed in the "
+                  "request_access schema.");
+    out_error_n(out, t.s, t.n);
+    free(t.s);
+}
+
+static void matches_free(cu_app_match *m, size_t count)
+{
+    size_t i;
+    for (i = 0; i < count; i++) {
+        free(m[i].bundle_id);
+        free(m[i].display_name);
+    }
+    free(m);
+}
+
+/* open_application opens only a granted app, at any tier: the name must
+   mean one app (cu_resolve_app), granted and not a host. */
+static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked, cu_error *err)
+{
+    cu_app_match *m;
+    size_t count, i;
+    grant_state state = GRANT_UNDECIDED;
+    cu_tier tier = CU_TIER_VIEW;
+    text t = { NULL, 0, 0 };
+    *blocked = false;
+    if (grants_off()) return true;
+    if (!cu_resolve_app(app, n, &m, &count, err)) return false;
+    if (count == 1 && !hosts_refresh(err)) {
+        matches_free(m, count);
+        return false;
+    }
+    if (count == 1) state = grants_get(m[0].bundle_id, &tier);
+    *blocked = count != 1 || is_host(m[0].bundle_id) || state != GRANT_GRANTED;
+    if (count == 0) {
+        could_not_open(out, app, n);
+    } else if (count > 1) {
+        text_puts(&t, "\"");
+        text_put(&t, app, n);
+        text_puts(&t, "\" could be any of ");
+        for (i = 0; i < count; i++) text_putf(&t, "%s%s (%s)", i ? ", " : "", m[i].display_name, m[i].bundle_id);
+        text_puts(&t, "; name it by bundle id.");
+        out_error_n(out, t.s, t.n);
+        free(t.s);
+    } else if (is_host(m[0].bundle_id)) {
+        out_error(out, "\"%s\" is not granted for this session " EM_DASH " it is the terminal hosting "
+                       "this client session.", m[0].display_name);
+    } else if (*blocked) {
+        text_putf(&t, "\"%s\"", m[0].display_name);
+        refuse_app(out, t.s, state, tier);
+    }
+    matches_free(m, count);
+    return true;
+}
+
 static bool t_open_application(yyjson_val *args, tool_out *out, cu_error *err)
 {
     char *app = NULL;
     size_t n = 0;
     cu_launch r;
     text t = { NULL, 0, 0 };
+    bool blocked;
     if (arg_text(args, "app", &app, &n, err) != ARG_OK) return false;
+    if (!open_blocked(app, n, out, &blocked, err) || blocked) {
+        free(app);
+        return blocked;
+    }
     if (!cu_open_application(app, n, &r, err)) {
         free(app);
         return false;
     }
     if (!r.launched) {
-        text_puts(&t, "Could not open \"");
-        text_put(&t, app, n);
-        text_puts(&t, "\". Check the name or bundle id " EM_DASH " installed apps are listed in the "
-                      "request_access schema.");
-        out_error_n(out, t.s, t.n);
+        could_not_open(out, app, n);
     } else {
         text_puts(&t, "Opened \"");
         text_put(&t, app, n);
@@ -584,6 +827,7 @@ static bool t_read_clipboard(yyjson_val *args, tool_out *out, cu_error *err)
     char *s = NULL;
     size_t n = 0;
     (void)args;
+    if (flag_missing(GRANT_FLAG_CLIPBOARD_READ, "Reading the clipboard", "clipboardRead", out)) return true;
     if (!cu_read_clipboard(&s, &n, err)) return false;
     out_text_n(out, s, n);
     free(s);
@@ -596,6 +840,7 @@ static bool t_write_clipboard(yyjson_val *args, tool_out *out, cu_error *err)
     char *s = NULL;
     size_t n = 0;
     bool ok;
+    if (flag_missing(GRANT_FLAG_CLIPBOARD_WRITE, "Writing the clipboard", "clipboardWrite", out)) return true;
     if (yyjson_is_null(arg_get(args, "text"))) {
         if (!cu_write_clipboard("", 0, err)) return false;
     } else {
@@ -613,7 +858,7 @@ static bool t_left_mouse_down(yyjson_val *args, tool_out *out, cu_error *err)
     cu_point p;
     bool blocked;
     (void)args;
-    if (!host_focus_blocked(out, &blocked, err)) return false;
+    if (!app_focus_blocked(ACT_POINTER, out, &blocked, err)) return false;
     if (blocked) return true;
     if (g_session.mouse_held) {
         out_error(out, "The left mouse button is already held. Call left_mouse_up to release it first.");
@@ -621,7 +866,7 @@ static bool t_left_mouse_down(yyjson_val *args, tool_out *out, cu_error *err)
     }
     if (!host_hide(NULL, err)) return false;
     if (!cu_cursor_position(&p, err)) return false;
-    if (!host_point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
+    if (!app_point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
     if (blocked) return true;
     if (!cu_left_mouse_down(err)) return false;
     g_session.mouse_held = true;

@@ -108,7 +108,15 @@ bool cu_scroll(double x, double y, cu_scroll_dir dir, int64_t amount, cu_error *
 bool cu_key(const char *combo, size_t len, int repeat, cu_error *err);
 bool cu_hold_key(const char *combo, size_t len, double seconds, cu_error *err);
 bool cu_type_text(const char *text, size_t len, cu_error *err);
-/* Modifier names joined by "+" ("ctrl+shift"); "" is no modifiers. */
+/* Modifier names joined by "+" ("ctrl+shift"); "" is no modifiers. The
+   mask holds these bits, Quartz's event flags. */
+enum {
+    CU_MOD_SHIFT = 0x20000,
+    CU_MOD_CONTROL = 0x40000,
+    CU_MOD_ALT = 0x80000,
+    CU_MOD_COMMAND = 0x100000,
+    CU_MOD_FN = 0x800000
+};
 bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *err);
 
 /* app: a display name or a bundle id. */
@@ -123,8 +131,12 @@ bool cu_unhide_host(cu_error *err);
 bool cu_host_display_name(char **name, cu_error *err);
 /* The bundle id of the app with keyboard focus, or "" when unknown. */
 bool cu_frontmost_bundle(char **bundle_id, cu_error *err);
-/* hit: whether the topmost window at the point is a host's. */
-bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err);
+/* The bundle id of the app owning what is at the point, in global points:
+   the topmost window there, except that the menu bar and open menus count
+   as the frontmost app's, and the desktop, the Dock, menu-bar status
+   items, Spotlight and Notification Center count as com.apple.finder's.
+   "" when unknown. malloc'd. */
+bool cu_owner_at_point(double x, double y, char **bundle_id, cu_error *err);
 /* The on-screen windows of those apps, front to back. */
 bool cu_list_window_locations(const char *const *bundle_ids, size_t n,
                               cu_window **out, size_t *count, cu_error *err);

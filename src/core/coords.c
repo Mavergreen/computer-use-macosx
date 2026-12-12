@@ -114,8 +114,8 @@ static bool click(cu_button button, int clicks, yyjson_val *args, tool_out *out,
     bool blocked = false, ok;
     if (arg_screen_point(args, "coordinate", &x, &y, err) != ARG_OK) return false;
     if (!click_modifiers(args, &mods_text, &n, err)) return false;
-    ok = host_guard_input(out, &blocked, err) &&
-         (blocked || host_point_blocked("Click", x, y, out, &blocked, err)) &&
+    ok = app_guard_input(ACT_POINTER, out, &blocked, err) &&
+         (blocked || app_point_blocked("Click", x, y, out, &blocked, err)) &&
          (blocked || (release_held_button(err) && cu_parse_modifiers(mods_text, n, &mods, err) &&
                       cu_click(button, clicks, x, y, mods, err)));
     free(mods_text);
@@ -148,9 +148,9 @@ bool t_scroll(yyjson_val *args, tool_out *out, cu_error *err)
         return false;
     }
     if (arg_int(args, "scroll_amount", &amount, err) != ARG_OK) return false;
-    if (!host_guard_input(out, &blocked, err)) return false;
+    if (!app_guard_input(ACT_POINTER, out, &blocked, err)) return false;
     if (blocked) return true;
-    if (!host_point_blocked("Scroll", x, y, out, &blocked, err)) return false;
+    if (!app_point_blocked("Scroll", x, y, out, &blocked, err)) return false;
     if (blocked) return true;
     if (!cu_scroll(x, y, dirs[i], amount, err)) return false;
     out_text(out, "Scrolled.");
@@ -165,15 +165,15 @@ bool t_left_click_drag(yyjson_val *args, tool_out *out, cu_error *err)
     bool has_start = arg_get(args, "start_coordinate") != NULL, blocked = false;
     if (arg_screen_point(args, "coordinate", &ex, &ey, err) != ARG_OK) return false;
     if (has_start && arg_screen_point(args, "start_coordinate", &start.x, &start.y, err) != ARG_OK) return false;
-    if (!host_guard_input(out, &blocked, err)) return false;
+    if (!app_guard_input(ACT_POINTER, out, &blocked, err)) return false;
     if (blocked) return true;
-    if (!host_point_blocked("Drag ending", ex, ey, out, &blocked, err)) return false;
+    if (!app_point_blocked("Drag ending", ex, ey, out, &blocked, err)) return false;
     if (blocked) return true;
     if (!has_start) {
         cu_point at;
         if (!cu_cursor_position(&at, err)) return false;
-        if (!host_point_blocked("Drag starting", at.x, at.y, out, &blocked, err)) return false;
-    } else if (!host_point_blocked("Drag starting", start.x, start.y, out, &blocked, err)) {
+        if (!app_point_blocked("Drag starting", at.x, at.y, out, &blocked, err)) return false;
+    } else if (!app_point_blocked("Drag starting", start.x, start.y, out, &blocked, err)) {
         return false;
     }
     if (blocked) return true;
@@ -188,7 +188,7 @@ bool t_mouse_move(yyjson_val *args, tool_out *out, cu_error *err)
     double x, y;
     bool blocked = false;
     if (arg_screen_point(args, "coordinate", &x, &y, err) != ARG_OK) return false;
-    if (!host_guard_input(out, &blocked, err)) return false;
+    if (!app_guard_input(ACT_POINTER, out, &blocked, err)) return false;
     if (blocked) return true;
     if (!cu_mouse_move(x, y, err)) return false;
     out_text(out, "Moved.");

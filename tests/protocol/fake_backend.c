@@ -1,7 +1,10 @@
 /* backend.h over canned results, and the files half of sys.h. Every call
    appends [name, {param: value}] to the call log, with fake_cu.py's names
    and parameters, then takes the next canned result for that call, or the
-   default from defaults.json when there are none left. A canned
+   default from defaults.json when there are none left. A scenario's
+   engine_canned queue for a call takes the place of its canned one: it
+   scripts calls the engines make a different number of times, and
+   record.py leaves it out. A canned
    {"raise": [Type, message]} makes the call fail with the message. Canned
    results are JSON; each converts to the call's typed result, and one that
    cannot is a load error. read_clipboard with nothing canned returns the
@@ -456,7 +459,7 @@ static bool check(const char *name, yyjson_val *v, cu_error *err)
                                          "scroll_directional", "type_text", "wait", "write_clipboard",
                                          "panel_open", "panel_close", NULL };
     static const char *const strings[] = { "frontmost_bundle", "host_display_name", "read_clipboard",
-                                           "write_jpeg_to_disk", NULL };
+                                           "write_jpeg_to_disk", "owner_at_point", NULL };
     for (i = 0; voids[i]; i++)
         if (strcmp(name, voids[i]) == 0) return conv_void(v, err);
     for (i = 0; strings[i]; i++)
@@ -467,6 +470,8 @@ static bool check(const char *name, yyjson_val *v, cu_error *err)
         }
     if (strcmp(name, "unhide_host") == 0) return conv_unhide(v, err);
     if (strcmp(name, "hide_host") == 0) return conv_hide(v, &b, err);
+    /* Python's call, which cu_owner_at_point replaced: still canned for its
+       recordings. */
     if (strcmp(name, "host_window_at_point") == 0) return conv_bool(v, &b, err);
     if (strcmp(name, "cursor_position") == 0) return conv_point(v, &p, err);
     if (strcmp(name, "parse_modifiers") == 0) return conv_mods(v, &m, err);
@@ -538,7 +543,10 @@ static bool check_raise(yyjson_val *v, cu_error *err)
 
 static yyjson_mut_doc *g_doc;
 static yyjson_mut_val *g_calls;
-static yyjson_val *g_defaults, *g_canned, *g_listdir;
+/* engine_canned: results only this fake takes, in place of canned's queue
+   for the same call, where the engines make the call a different number of
+   times (record.py ignores it). */
+static yyjson_val *g_defaults, *g_canned, *g_engine_canned, *g_listdir;
 static size_t g_used[64];
 static char **g_hosts;    /* the host set cu_hosts answers with */
 static size_t g_nhosts;
@@ -600,15 +608,51 @@ bool fake_set_hosts(yyjson_val *o, cu_error *err)
     return true;
 }
 
-bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
+/* canned or engine_canned (what): absent, or an object of known calls'
+   queues, each result one the call can take. */
+static bool check_canned(yyjson_val *canned, const char *what, cu_error *err)
 {
     yyjson_val *key, *queue, *item;
     yyjson_obj_iter it;
     yyjson_arr_iter ai;
     cu_error why;
     size_t i;
+    if (canned && !yyjson_is_obj(canned)) {
+        cu_error_set(err, "%s must be an object", what);
+        return false;
+    }
+    yyjson_obj_iter_init(canned, &it);
+    while ((key = yyjson_obj_iter_next(&it)) != NULL) {
+        queue = yyjson_obj_iter_get_val(key);
+        if (!yyjson_obj_get(g_defaults, yyjson_get_str(key))) {
+            cu_error_set(err, "%s results for an unknown backend call: %s", what, yyjson_get_str(key));
+            return false;
+        }
+        if (!yyjson_is_arr(queue)) {
+            cu_error_set(err, "%s %s must be a list", what, yyjson_get_str(key));
+            return false;
+        }
+        i = 0;
+        yyjson_arr_iter_init(queue, &ai);
+        while ((item = yyjson_arr_iter_next(&ai)) != NULL) {
+            if (is_raise(item) ? !check_raise(item, &why) : !check(yyjson_get_str(key), item, &why)) {
+                cu_error_set(err, "%s %s[%lu]: %s", what, yyjson_get_str(key), (unsigned long)i, why.text);
+                return false;
+            }
+            i++;
+        }
+    }
+    return true;
+}
+
+bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
+{
+    yyjson_val *key;
+    yyjson_obj_iter it;
+    cu_error why;
     g_defaults = defaults;
     g_canned = yyjson_obj_get(scenario, "canned");
+    g_engine_canned = yyjson_obj_get(scenario, "engine_canned");
     g_listdir = yyjson_obj_get(scenario, "listdir");
     if (!fake_set_hosts(scenario, err)) return false;
     yyjson_mut_doc_free(g_doc);
@@ -626,34 +670,10 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
             return false;
         }
     }
-    if (g_canned && !yyjson_is_obj(g_canned)) {
-        cu_error_set(err, "canned must be an object");
-        return false;
-    }
-    if (yyjson_obj_size(g_canned) > sizeof g_used / sizeof *g_used) {
+    if (!check_canned(g_canned, "canned", err) || !check_canned(g_engine_canned, "engine_canned", err)) return false;
+    if (yyjson_obj_size(g_canned) + yyjson_obj_size(g_engine_canned) > sizeof g_used / sizeof *g_used) {
         cu_error_set(err, "too many canned calls");
         return false;
-    }
-    yyjson_obj_iter_init(g_canned, &it);
-    while ((key = yyjson_obj_iter_next(&it)) != NULL) {
-        queue = yyjson_obj_iter_get_val(key);
-        if (!yyjson_obj_get(defaults, yyjson_get_str(key))) {
-            cu_error_set(err, "canned results for an unknown backend call: %s", yyjson_get_str(key));
-            return false;
-        }
-        if (!yyjson_is_arr(queue)) {
-            cu_error_set(err, "canned %s must be a list", yyjson_get_str(key));
-            return false;
-        }
-        i = 0;
-        yyjson_arr_iter_init(queue, &ai);
-        while ((item = yyjson_arr_iter_next(&ai)) != NULL) {
-            if (is_raise(item) ? !check_raise(item, &why) : !check(yyjson_get_str(key), item, &why)) {
-                cu_error_set(err, "canned %s[%lu]: %s", yyjson_get_str(key), (unsigned long)i, why.text);
-                return false;
-            }
-            i++;
-        }
     }
     free(g_clipboard);
     g_clipboard = dup(yyjson_get_str(yyjson_obj_get(defaults, "read_clipboard")));
@@ -714,14 +734,16 @@ static yyjson_mut_val *xy(double x, double y)
    False, with err set, when the canned result raises. */
 static bool take(const char *name, yyjson_mut_val *p, yyjson_val **out, bool *canned, cu_error *err)
 {
-    yyjson_val *queue = yyjson_obj_get(g_canned, name), *key, *v;
+    yyjson_val *from = yyjson_obj_get(g_engine_canned, name) ? g_engine_canned : g_canned;
+    yyjson_val *queue = yyjson_obj_get(from, name), *key, *v;
     yyjson_obj_iter it;
-    size_t slot = 0;
+    /* canned's queues have the first slots, engine_canned's the rest. */
+    size_t slot = from == g_engine_canned ? yyjson_obj_size(g_canned) : 0;
     fake_append_call(name, p);
     *canned = false;
     *out = yyjson_obj_get(g_defaults, name);
     if (!queue) return true;
-    yyjson_obj_iter_init(g_canned, &it);
+    yyjson_obj_iter_init(from, &it);
     while ((key = yyjson_obj_iter_next(&it)) != NULL && strcmp(yyjson_get_str(key), name) != 0) slot++;
     if (g_used[slot] >= yyjson_arr_size(queue)) return true;
     v = yyjson_arr_get(queue, g_used[slot]++);
@@ -938,11 +960,11 @@ bool cu_frontmost_bundle(char **bundle_id, cu_error *err)
     return take("frontmost_bundle", params(), &v, &canned, err) && conv_string(v, bundle_id, err);
 }
 
-bool cu_host_window_at_point(double x, double y, bool *hit, cu_error *err)
+bool cu_owner_at_point(double x, double y, char **bundle_id, cu_error *err)
 {
     yyjson_val *v;
     bool canned;
-    return take("host_window_at_point", xy(x, y), &v, &canned, err) && conv_bool(v, hit, err);
+    return take("owner_at_point", xy(x, y), &v, &canned, err) && conv_string(v, bundle_id, err);
 }
 
 bool cu_list_window_locations(const char *const *bundle_ids, size_t n, cu_window **out, size_t *count,

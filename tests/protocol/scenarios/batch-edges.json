@@ -1,9 +1,12 @@
 {
 "host_bundle": "com.example.Host",
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder"},
 "listdir": {},
 "canned": {
  "host_window_at_point": [true]
+},
+"engine_canned": {
+ "owner_at_point": ["com.example.Host"]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",

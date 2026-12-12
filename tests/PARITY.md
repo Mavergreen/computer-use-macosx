@@ -184,6 +184,33 @@ re-expected it. The departures are:
   a pending `request_access` it withdraws the approval. Python answered one
   with an `id` with -32601 `method not found: notifications/cancelled`
   (`stray-responses`).
+- Input goes only to granted apps, as their tiers allow (the spec's
+  "Enforcement at action time"). Every input tool, and each step of a
+  batch, checks the host first, with its wording, then the frontmost app:
+  it must be granted, at click for the pointer tools and at full for
+  `type`, `key` and `hold_key`; `left_mouse_up` is never refused. The
+  pointer tools then check the app owning what is at the point
+  (`cu_owner_at_point`, which replaced `cu_host_window_at_point`); an owner
+  the backend cannot tell is refused as "An unknown window". An unknown
+  frontmost app passes, as it passed the host guard, which `host-guard`,
+  `framing` and `simple-host` record. `key` and `hold_key` need the
+  `systemKeyCombos` flag for a system combo (`src/core/tools.c` lists them),
+  `read_clipboard` and `write_clipboard` need `clipboardRead` and
+  `clipboardWrite`, and `open_application` needs its app, resolved by
+  `cu_resolve_app`, granted at any tier (`enforce-*`). With approvals off
+  only the host check runs (`approvals-off`). The earlier scenarios now grant what their
+  calls use, so their replies are unchanged and only their calls differ:
+  `resolve_app` and `app_tier` at start-up, `frontmost_bundle` where there
+  is no host, `owner_at_point` where Python had `host_window_at_point`, and
+  `resolve_app` before `open_application`. `CU_MAVERICKS_APPS` adds
+  `com.apple.finder`, the fake's default frontmost app and point owner, and
+  `CU_MAVERICKS_GRANTS` the three flags. Where a `request_access` reply
+  lists every grant (`host-none`, `malformed`, `simple-tools`,
+  `tools-basic`, `unicode`), Finder is not added; the scenario's
+  `engine_canned` puts one of its granted apps in front and at the point
+  instead. `engine_canned` also scripts `owner_at_point` beside the
+  `host_window_at_point` Python takes, and the lookups `open_application`
+  makes (`client-text`, `simple-tools`, `unicode`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
@@ -194,7 +221,9 @@ them, so `coords`' display at origin 0.5 became 0.
 
 ## Engine-only scenarios
 
-A scenario with `"engine_only": true` (the `approval-*` and `approvals-off` scenarios) covers what Python never did, asking the person about apps, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+A scenario with `"engine_only": true` (the `approval-*`, `approvals-off` and `enforce-*` scenarios) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+
+A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 
 ## Text arguments
 

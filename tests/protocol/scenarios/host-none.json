@@ -1,9 +1,12 @@
 {
 "host_bundles": [],
 "host_reason": "no app among the ancestors",
-"env": {"CU_MAVERICKS_APPS": "TextEdit"},
+"env": {"CU_MAVERICKS_APPS": "TextEdit", "CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos"},
 "listdir": {},
 "canned": {},
+"engine_canned": {
+ "frontmost_bundle": ["com.apple.TextEdit", "com.apple.TextEdit"]
+},
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",

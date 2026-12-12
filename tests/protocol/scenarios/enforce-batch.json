@@ -1,0 +1,16 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.TextEdit"},
+"listdir": {},
+"canned": {
+ "frontmost_bundle": ["com.apple.TextEdit", "com.apple.Preview", "com.apple.TextEdit"],
+ "owner_at_point": ["com.apple.TextEdit"],
+ "list_running_applications": [[{"bundleId": "com.apple.finder", "localizedName": "Finder", "pid": 100, "isActive": false}, {"bundleId": "com.apple.Safari", "localizedName": "Safari", "pid": 101, "isActive": false}, {"bundleId": "com.apple.Terminal", "localizedName": "Terminal", "pid": 102, "isActive": false}, {"bundleId": "com.apple.Preview", "localizedName": "Preview", "pid": 103, "isActive": false}, {"bundleId": "com.apple.TextEdit", "localizedName": "TextEdit", "pid": 104, "isActive": true}]]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"computer_batch\",\"arguments\":{\"actions\":[{\"action\":\"left_click\",\"coordinate\":[10,10]},{\"action\":\"type\",\"text\":\"x\"},{\"action\":\"key\",\"text\":\"return\"}]}}}"
+]
+}

@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder"},
 "listdir": {},
 "canned": {
  "read_clipboard": ["a\udc80b", "\ud83d!\u00e9\udfff\u20ac"]

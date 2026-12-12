@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {"CU_MAVERICKS_APPS": "ab,\u00e9"},
+"env": {"CU_MAVERICKS_APPS": "ab,\u00e9", "CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos"},
 "listdir": {
  "/Applications": ["Zed.app", "a.app", "A\"B.app", "C\\D.app", ".app", "Tab\there.app", "notes.txt", "Mail.app"],
  "/Applications/Utilities": ["Terminal.app", "Mail.app", "A\"B.app"],
@@ -11,6 +11,11 @@
  "list_running_applications": [[{"localizedName": "A", "pid": 101, "isActive": true, "bundleId": "a"}, {"localizedName": "\u00c9", "pid": 102, "isActive": false, "bundleId": "\u00e9"}], [], {"raise": ["RuntimeError", "boom"]}],
  "cursor_position": [{"y": 8, "x": 7}, {"raise": ["RuntimeError", "no cursor"]}],
  "left_mouse_up": [null, null, {"raise": ["RuntimeError", "stuck"]}]
+},
+"engine_canned": {
+ "resolve_app": [null, null, [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}], [{"bundleId": "com.apple.ab", "displayName": "granted"}]],
+ "frontmost_bundle": ["com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab", "com.apple.ab"],
+ "owner_at_point": ["com.apple.ab", "com.apple.ab"]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",

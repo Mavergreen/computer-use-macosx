@@ -1,11 +1,15 @@
 {
 "host_bundle": null,
-"env": {"CU_MAVERICKS_APPS": "Safari,com.apple.TextEdit", "CU_MAVERICKS_GRANTS": "clipboardRead"},
+"env": {"CU_MAVERICKS_APPS": "Safari,com.apple.TextEdit", "CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos"},
 "listdir": {},
 "canned": {
  "parse_modifiers": [0, 0, 0, 0, 131072],
  "list_running_applications": [[{"bundleId": "com.apple.finder", "localizedName": "Finder", "pid": 100, "isActive": false}, {"bundleId": "com.apple.Safari", "localizedName": "Safari", "pid": 200, "isActive": true}]],
  "cursor_position": [{"x": 300, "y": 400}, {"x": 720, "y": 450}]
+},
+"engine_canned": {
+ "frontmost_bundle": ["com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit"],
+ "owner_at_point": ["com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit", "com.apple.TextEdit"]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",

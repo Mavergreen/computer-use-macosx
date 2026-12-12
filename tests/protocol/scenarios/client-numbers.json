@@ -1,6 +1,6 @@
 {
 "host_bundle": null,
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder"},
 "listdir": {},
 "canned": {},
 "input": [

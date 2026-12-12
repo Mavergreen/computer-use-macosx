@@ -1,6 +1,6 @@
 {
 "host_bundle": "com.example.Host",
-"env": {},
+"env": {"CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder"},
 "listdir": {},
 "canned": {
  "unhide_host": [{"raise": ["RuntimeError", "cannot unhide"]}]

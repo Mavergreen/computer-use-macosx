@@ -1,6 +1,6 @@
 {
 "host_bundle": "com.example.Host",
-"env": {"CU_MAVERICKS_UNHIDE_IDLE": " 5 "},
+"env": {"CU_MAVERICKS_UNHIDE_IDLE": " 5 ", "CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos", "CU_MAVERICKS_APPS": "com.apple.finder,com.example.Other"},
 "listdir": {},
 "canned": {
  "frontmost_bundle": ["com.example.Host", "com.example.Host", "com.example.Host", "com.example.Host", "", "", "com.example.Other", {"raise": ["RuntimeError", "no front"]}],
@@ -9,6 +9,9 @@
  "hide_host": [{"hidden": true}, {"hidden": true}, {"hidden": true}, {"hidden": false}, {"raise": ["RuntimeError", "no hide"]}, {"raise": ["RuntimeError", "no hide"]}, {"raise": ["RuntimeError", "hide failed"]}],
  "cursor_position": [{"y": 4, "x": 3}, {"y": -1, "x": 5.5}],
  "host_window_at_point": [true, {"raise": ["RuntimeError", "z-order"]}]
+},
+"engine_canned": {
+ "owner_at_point": ["com.example.Host", {"raise": ["RuntimeError", "z-order"]}]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",

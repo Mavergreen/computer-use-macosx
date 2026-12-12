@@ -12,6 +12,8 @@
 "{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"action 0 (screenshot): ok\\naction 1 (hold_key): error - hold_key: duration must be a number, not \\\"\u00c3\u00a9\\\"\\nBatch stopped: 1 of 2 action(s) completed.\"},{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":true}}"
 ],
 "calls": [
+["resolve_app", {"name": "com.apple.finder"}],
+["app_tier", {"bundle_id": "com.apple.finder"}],
 ["frontmost_bundle", {}],
 ["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
 ["hide_host", {"bundle_id": null}],
@@ -20,7 +22,7 @@
 ["frontmost_bundle", {}],
 ["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
 ["hide_host", {"bundle_id": null}],
-["host_window_at_point", {"x": 1, "y": 1}],
+["owner_at_point", {"x": 1.0, "y": 1.0}],
 ["host_display_name", {}],
 ["frontmost_bundle", {}],
 ["list_window_locations", {"bundle_ids": ["com.example.Host"]}],

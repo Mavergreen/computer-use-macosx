@@ -1,11 +1,16 @@
 {
 "host_bundle": null,
-"env": {"CU_MAVERICKS_APPS": "Caf\u00e9,\u65e5\u672c\u8a9e,\ud83d\ude00"},
+"env": {"CU_MAVERICKS_APPS": "Caf\u00e9,\u65e5\u672c\u8a9e,\ud83d\ude00", "CU_MAVERICKS_GRANTS": "clipboardRead,clipboardWrite,systemKeyCombos"},
 "listdir": {},
 "canned": {
  "key": [null, {"raise": ["ValueError", "unknown key: u'\\u65e5\\u672c'"]}],
  "parse_modifiers": [{"raise": ["ValueError", "not a modifier key: u'\\xe9'"]}],
  "open_application": [{"launched": true, "app": "Caf\u00e9", "activated": true}, {"launched": false, "app": "Caf\u00e9"}, {"launched": true, "app": "\u65e5\u672c", "activated": false, "note": "launched, but not confirmed frontmost within 3.0s; verify focus with a screenshot before typing"}, {"launched": true, "app": "\u65e5\u672c", "activated": false}]
+},
+"engine_canned": {
+ "resolve_app": [null, null, null, [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}], [{"bundleId": "com.apple.Caf\u00e9", "displayName": "granted"}]],
+ "frontmost_bundle": ["com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9", "com.apple.Caf\u00e9"],
+ "owner_at_point": ["com.apple.Caf\u00e9"]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
