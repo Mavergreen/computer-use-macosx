@@ -15,13 +15,20 @@
    4. One app, withdrawn by cu_panel_close: done never runs.
    After each, the panel is off screen and the activation policy is back
    to Prohibited.
+   5. A quit Apple event (kAEQuitApplication, as a logout sends), sent to
+      this process itself, must not exit the process from inside AppKit:
+      it must take the engine's stop path, a SIGTERM to itself. The probe
+      watches SIGTERM with a main-queue source, as loop_gcd.m does, and only
+      that source prints PASS and exits.
 
-   Prints "ok: ..." per check and exits 0, or "FAIL: ..." and exits 1.
+   Prints "ok: ..." per check and "PASS" last, exiting 0, or "FAIL: ..."
+   and exits 1. An exit with no PASS (AppKit's own exit) is a failure too.
    Exits 77 when this process has no window server session. */
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -182,13 +189,58 @@ static void after(double seconds, dispatch_function_t f)
                      NULL, f);
 }
 
+static void on_sigterm(int sig) { (void)sig; }
+
+static void stopped(void *unused)
+{
+    (void)unused;
+    printf("ok: round 5: a quit request took the stop path (SIGTERM), not AppKit's exit\n");
+    printf("PASS\n");
+    exit(0);
+}
+
+/* A quit Apple event to this process. */
+static void send_quit(void)
+{
+    ProcessSerialNumber self = { 0, kCurrentProcess };
+    AEAddressDesc target;
+    AppleEvent event;
+    OSStatus st;
+    if (AECreateDesc(typeProcessSerialNumber, &self, sizeof self, &target) != noErr)
+        fail("round 5: cannot address this process");
+    if (AECreateAppleEvent(kCoreEventClass, kAEQuitApplication, &target, kAutoGenerateReturnID, kAnyTransactionID,
+                           &event) != noErr)
+        fail("round 5: cannot make a quit event");
+    st = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
+    if (st != noErr) fail("round 5: sending the quit event failed (%d)", (int)st);
+    AEDisposeDesc(&event);
+    AEDisposeDesc(&target);
+}
+
+static void quit_lost(void *unused)
+{
+    (void)unused;
+    fail("round 5: the quit request neither took the stop path nor ended the process");
+}
+
+static void round5(void *unused)
+{
+    static dispatch_source_t source;
+    (void)unused;
+    signal(SIGTERM, on_sigterm);
+    source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler_f(source, stopped);
+    dispatch_resume(source);
+    send_quit();
+    after(2, quit_lost);
+}
+
 static void round4_check(void *unused)
 {
     (void)unused;
     check_closed(0);
     printf("ok: round 4: cu_panel_close withdrew the panel without calling done\n");
-    printf("PASS\n");
-    exit(0);
+    after(0.1, round5);
 }
 
 static void round4(void *unused)

@@ -52,6 +52,7 @@
 
 #include <errno.h>
 #include <math.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -369,10 +370,64 @@ void cu_backend_init(void)
     }
 }
 
+/* A quit request takes the stop path.
+
+   Under AppKit's event loop the process handles Apple events, and AppKit's
+   own handler for a quit request (kAEQuitApplication, as a logout sends)
+   calls -terminate:, which, with no delegate, ends the process with exit()
+   from inside AppKit: the core would neither unhide what it hid nor
+   withdraw a pending approval. This handler, put in AppKit's place, sends
+   the process a SIGTERM instead, the stop path every other way out takes
+   (loop_shared.c's handler, then loop_gcd.m's signal source and finish). A
+   signal to itself keeps the backend free of the loop's internals, and
+   gives a quit exactly a SIGTERM's behaviour, during a tool too
+   (sys_stopping).
+
+   It is a handler and not an application delegate answering
+   applicationShouldTerminate: on purpose: code that other software injects
+   into every app (such as "Goodbye", which quits an app when its last
+   window closes) hooks the delegate, and with one would quit the engine
+   each time the panel closed. With no delegate, nothing of ours calls
+   -terminate:. */
+@interface CUQuitHandler : NSObject
+- (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply;
+@end
+
+@implementation CUQuitHandler
+- (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply
+{
+    (void)event;
+    (void)reply;
+    kill(getpid(), SIGTERM);
+}
+@end
+
+static id g_quit_handler;       /* kept for good: the manager does not retain it */
+
+/* Puts the handler above in place of AppKit's, once AppKit has installed
+   its own (in -finishLaunching, from -run): this runs as the loop's first
+   main-queue work. */
+static void take_quit_requests(void *unused)
+{
+    @autoreleasepool {
+        id h = [CUQuitHandler alloc];
+        (void)unused;
+        if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
+        h = [(CUQuitHandler *)h init];
+        if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
+        g_quit_handler = h;
+        [[NSAppleEventManager sharedAppleEventManager] setEventHandler:g_quit_handler
+                                                           andSelector:@selector(quit:reply:)
+                                                         forEventClass:kCoreEventClass
+                                                            andEventID:kAEQuitApplication];
+    }
+}
+
 /* AppKit's event loop, which also drains the main queue. Nothing calls
    -stop:, so it does not return. */
 void cu_run_main_loop(void)
 {
+    dispatch_async_f(dispatch_get_main_queue(), NULL, take_quit_requests);
     [[NSApplication sharedApplication] run];
 }
 

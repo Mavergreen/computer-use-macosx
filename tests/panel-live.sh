@@ -50,4 +50,10 @@ if [ "$status" -ne 0 ]; then
   echo "FAIL: the panel probe failed (exit $status, $cc)" >&2
   exit 1
 fi
-echo "PASS: the approval panel showed on screen without changing the frontmost app; Deny, Allow with a cleared checkbox, the close box and cu_panel_close each answered as the contract says ($cc)"
+# platform: AppKit's -terminate: calls exit(0) itself, so a clean exit counts only with the probe's own PASS line last
+if [ "$(tail -n 1 "$tmp/out")" != PASS ]; then
+  cat "$tmp/err" >&2
+  echo "FAIL: the panel probe exited 0 without its PASS line: something else ended it ($cc)" >&2
+  exit 1
+fi
+echo "PASS: the approval panel showed on screen without changing the frontmost app; Deny, Allow with a cleared checkbox, the close box and cu_panel_close each answered as the contract says; a quit request took the stop path ($cc)"
