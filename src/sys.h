@@ -22,6 +22,13 @@ bool sys_stopping(void);
    system gives (not always UTF-8), in any order: a malloc'd array of
    *count malloc'd strings. NULL when the directory cannot be read. */
 char **sys_listdir(const char *path, size_t *count);
+/* Takes the per-user desktop lock for this process, or finds it held.
+   true: held by this process (taking it the first time, recording "pid
+   PID, WHO" in it; held until the process exits). false: *holder is a
+   malloc'd text: the holder's record, "pid PID, WHO"; or, when the lock
+   file cannot be used for any other reason (not ours, a symlink, ...),
+   "error: " and the reason, naming the path. */
+bool sys_desktop_lock(const char *who, char **holder);
 const char *sys_home(void);              /* $HOME, or the password database's */
 void sys_log(const char *fmt, ...);      /* a line in the log; never compared */
 /* One reply line, without its newline, to stdout. */

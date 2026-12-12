@@ -1,13 +1,20 @@
-/* The filesystem half of the real sys.h: the home directory and the names
-   in a directory. tests/protocol's runners link the fake backend's versions
-   instead of this file. */
+/* The filesystem half of the real sys.h: the home directory, the names
+   in a directory and the desktop lock. tests/protocol's runners link the
+   fake backend's versions instead of this file. */
 
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE    /* flock on OS X */
+#define _DEFAULT_SOURCE     /* and on glibc */
 
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <pwd.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -62,4 +69,65 @@ char **sys_listdir(const char *path, size_t *count)
     }
     *count = n;
     return names;
+}
+
+/* ---- The desktop lock ------------------------------------------------------ */
+
+static bool g_lock_held;    /* this process took the lock; the open file keeps it */
+
+static char *dup_text(const char *s)
+{
+    char *p = malloc(strlen(s) + 1);
+    if (!p) abort();
+    strcpy(p, s);
+    return p;
+}
+
+static bool lock_error(const char *path, const char *why, char **holder)
+{
+    char buf[1400];
+    snprintf(buf, sizeof buf, "error: the desktop lock file %s cannot be used: %s", path, why);
+    *holder = dup_text(buf);
+    return false;
+}
+
+/* sys_desktop_lock on a file of the caller's choosing (the unit test's);
+   sys_desktop_lock itself uses /tmp/computer-use-macosx-UID.lock. */
+bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
+{
+    struct stat st;
+    char rec[400], text[512];
+    ssize_t n;
+    int fd;
+    if (g_lock_held) return true;
+    fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return lock_error(path, strerror(errno), holder);
+    if (fstat(fd, &st) != 0 || st.st_uid != getuid() || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return lock_error(path, "it is not a regular file owned by this user", holder);
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int busy = errno == EWOULDBLOCK;
+        int e = errno;
+        n = busy ? pread(fd, rec, sizeof rec - 1, 0) : -1;
+        close(fd);
+        if (!busy) return lock_error(path, strerror(e), holder);
+        if (n < 0) n = 0;
+        rec[n] = 0;
+        while (n && (rec[n - 1] == '\n' || rec[n - 1] == '\r')) rec[--n] = 0;
+        *holder = dup_text(n ? rec : "pid unknown, unknown client");
+        return false;
+    }
+    snprintf(text, sizeof text, "pid %ld, %s", (long)getpid(), who);
+    if (ftruncate(fd, 0) == 0) n = pwrite(fd, text, strlen(text), 0);
+    (void)n;
+    g_lock_held = true;     /* fd stays open: closing it would drop the lock */
+    return true;
+}
+
+bool sys_desktop_lock(const char *who, char **holder)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/tmp/computer-use-macosx-%lu.lock", (unsigned long)getuid());
+    return sys_desktop_lock_at(path, who, holder);
 }

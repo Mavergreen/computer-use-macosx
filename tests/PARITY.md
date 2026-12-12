@@ -256,7 +256,9 @@ them, so `coords`' display at origin 0.5 became 0.
 
 ## Engine-only scenarios
 
-A scenario with `"engine_only": true` (the `approval-*`, `approvals-off`, `enforce-*` and `hide-*` scenarios) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+A scenario with `"engine_only": true` (the `approval-*`, `approvals-off`, `enforce-*` and `hide-*` scenarios, and `lock-held`) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+
+A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `sys_desktop_lock` find the per-user desktop lock held by that holder; absent, it is free. `record.py` accepts and ignores it. Departure: screenshots, zooms, batches, `open_application` and every input tool take the lock, for the life of the process, and are refused while another server holds it (`lock-held`); Python had no lock.
 
 A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 

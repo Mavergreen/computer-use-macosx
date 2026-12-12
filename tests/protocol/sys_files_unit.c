@@ -11,10 +11,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../../src/sys.h"
+
+/* sys_files.c's lock on a path of the test's choosing. */
+bool sys_desktop_lock_at(const char *path, const char *who, char **holder);
 
 static int failures, checks;
 
@@ -64,6 +69,77 @@ static int renamed(const char *dir)
     return lstat(path, &st) == 0;
 }
 
+/* The desktop lock: a forked child takes it and waits on a pipe (and an
+   alarm, so a failure cannot hang), the parent finds it held with the
+   child's record, then takes it once the child is gone; a symlink at the
+   path is refused. */
+static void check_desktop_lock(const char *dir)
+{
+    char path[1100], link[1100], want[64], *holder = NULL;
+    int up[2], down[2], status = 0;
+    pid_t kid;
+    char c = 0;
+    snprintf(path, sizeof path, "%s/lock", dir);
+    snprintf(link, sizeof link, "%s/lock-link", dir);
+    if (pipe(up) != 0 || pipe(down) != 0) {
+        check(0, "pipes for the lock child");
+        return;
+    }
+    kid = fork();
+    if (kid == 0) {
+        char *h = NULL;
+        alarm(20);
+        close(up[0]);
+        close(down[1]);
+        c = sys_desktop_lock_at(path, "child", &h) ? 'y' : 'n';
+        if (write(up[1], &c, 1) != 1) _exit(3);
+        if (read(down[0], &c, 1) < 0) _exit(3);
+        _exit(0);
+    }
+    close(up[1]);
+    close(down[0]);
+    alarm(30);
+    check(kid > 0 && read(up[0], &c, 1) == 1 && c == 'y', "the child takes the lock");
+    check(!sys_desktop_lock_at(path, "parent", &holder), "the parent finds the lock held");
+    snprintf(want, sizeof want, "pid %ld, child", (long)kid);
+    check(holder && strcmp(holder, want) == 0, "the holder is the child's pid and name");
+    free(holder);
+    holder = NULL;
+    check(write(down[1], "x", 1) == 1, "release the child");
+    check(waitpid(kid, &status, 0) == kid && WIFEXITED(status) && WEXITSTATUS(status) == 0, "the child exits");
+    check(sys_desktop_lock_at(path, "parent", &holder), "the parent takes the lock once the child is gone");
+    check(sys_desktop_lock_at(path, "parent", &holder), "taking it again is still true");
+    free(holder);
+    alarm(0);
+    close(up[0]);
+    close(down[1]);
+    unlink(path);
+}
+
+static void check_desktop_lock_symlink(const char *dir)
+{
+    char target[1100], link[1100], *holder = NULL;
+    int fork_ok;
+    pid_t kid;
+    int status = 0;
+    /* In a child, since the parent's lock is held for the process's life. */
+    snprintf(target, sizeof target, "%s/target", dir);
+    snprintf(link, sizeof link, "%s/lock-link", dir);
+    check(touch(dir, "target"), "create a symlink's target");
+    check(symlink(target, link) == 0, "create the symlink");
+    kid = fork();
+    fork_ok = kid >= 0;
+    if (kid == 0) {
+        int ok = !sys_desktop_lock_at(link, "x", &holder) && holder && strncmp(holder, "error: ", 7) == 0 &&
+                 strstr(holder, link) != NULL;
+        _exit(ok ? 0 : 1);
+    }
+    check(fork_ok && waitpid(kid, &status, 0) == kid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "a symlink at the path is refused, naming the path");
+    unlink(link);
+    unlink(target);
+}
+
 int main(void)
 {
     const char *tmpdir = getenv("TMPDIR");
@@ -105,6 +181,8 @@ int main(void)
     rm(dir, "Caf\xc3\xa9.app");
     rm(dir, "\xf0\x9f\x98\x80.app");
     if (raw_made) rm(dir, "x\xff.app");
+    check_desktop_lock_symlink(dir);
+    check_desktop_lock(dir);
     check(rmdir(dir) == 0, "the directory was left as found");
     snprintf(gone, sizeof gone, "%s/absent", dir);
     check(sys_listdir(gone, &n) == NULL, "a missing directory gives NULL");

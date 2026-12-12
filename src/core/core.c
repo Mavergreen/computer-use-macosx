@@ -443,6 +443,30 @@ void core_answer(yyjson_val *id, const char *text, size_t n)
 
 /* Runs the tool into msg's result. False when the call is not to be
    answered now: it started an approval, which answers it later. */
+/* Takes the desktop lock, once a process: later calls skip the syscall.
+   False, with the refusal in out, when another session has it or the lock
+   file cannot be used. */
+static bool desktop_lock_taken(tool_out *out, const tool_def *tool)
+{
+    static bool held;
+    char *holder = NULL;
+    if (held) return true;
+    if (sys_desktop_lock(g_session.client_name ? g_session.client_name : "unknown client", &holder)) {
+        held = true;
+        return true;
+    }
+    if (holder && strncmp(holder, "error: ", 7) == 0) {
+        sys_log("%s: %s", tool->name, holder + 7);
+        out_error(out, "%s: %s", tool->name, holder + 7);
+    } else {
+        sys_log("%s: the desktop is held by %s", tool->name, holder ? holder : "another session");
+        out_error(out, "%s: The desktop is in use by another computer-use session (%s); try again when it ends.",
+                  tool->name, holder ? holder : "unknown");
+    }
+    free(holder);
+    return false;
+}
+
 static bool call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *id, yyjson_val *params)
 {
     yyjson_val *name = arg_get(params, "name"), *args = arg_get(params, "arguments");
@@ -467,6 +491,8 @@ static bool call_tool(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *id, 
         free(s);
     } else if (approval_pending()) {
         out_error(&out, "%s: waiting for the person to approve apps", tool->name);
+    } else if (tool->desktop && !desktop_lock_taken(&out, tool)) {
+        /* Refused: the reply is built. */
     } else if (args && !yyjson_is_obj(args) && tools_takes_args(tool)) {
         out_error(&out, "%s: arguments must be an object", tool->name);
     } else if (!still_going(&err) || !tool->run(yyjson_is_obj(args) ? args : NULL, &out, &err)) {

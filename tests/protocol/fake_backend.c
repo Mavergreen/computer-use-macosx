@@ -570,6 +570,7 @@ static yyjson_mut_val *g_calls;
    for the same call, where the engines make the call a different number of
    times (record.py ignores it). */
 static yyjson_val *g_defaults, *g_canned, *g_engine_canned, *g_listdir;
+static char *g_lock_holder;   /* the scenario's lock_holder: the desktop lock is held by it, or NULL */
 static size_t g_used[64];
 static char **g_hosts;    /* the host set cu_hosts answers with */
 static size_t g_nhosts;
@@ -677,6 +678,11 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     g_canned = yyjson_obj_get(scenario, "canned");
     g_engine_canned = yyjson_obj_get(scenario, "engine_canned");
     g_listdir = yyjson_obj_get(scenario, "listdir");
+    {
+        yyjson_val *holder = yyjson_obj_get(scenario, "lock_holder");
+        free(g_lock_holder);
+        g_lock_holder = yyjson_is_str(holder) ? dup(yyjson_get_str(holder)) : NULL;
+    }
     if (!fake_set_hosts(scenario, err)) return false;
     yyjson_mut_doc_free(g_doc);
     g_doc = yyjson_mut_doc_new(NULL);
@@ -1146,3 +1152,13 @@ char **sys_listdir(const char *path, size_t *count)
 }
 
 const char *sys_home(void) { return "~"; }
+
+/* Free unless the scenario's lock_holder says another session has it. Not
+   logged: it is sys.h's, not the backend's. */
+bool sys_desktop_lock(const char *who, char **holder)
+{
+    (void)who;
+    if (!g_lock_holder) return true;
+    *holder = dup(g_lock_holder);
+    return false;
+}

@@ -959,7 +959,7 @@ static const tool_def TOOLS[] = {
      "explanation of why access is needed. Explain the task, not the mechanism.\"},\"clipboardRead\":{\"type\":\"boolean\",\"description\":\"Also "
      "request permission to read the user's clipboard.\"},\"clipboardWrite\":{\"type\":\"boolean\",\"description\":\"Also "
      "request permission to write the user's clipboard.\"},\"systemKeyCombos\":{\"type\":\"boolean\",\"description\":\"Also "
-     "request permission to send system-level key combos (quit app, switch app, lock screen).\"}},\"required\":[\"apps\",\"reason\"]}"},
+     "request permission to send system-level key combos (quit app, switch app, lock screen).\"}},\"required\":[\"apps\",\"reason\"]}", false},
     {"screenshot", t_screenshot,
      "Take a screenshot of the primary display. On this platform, screenshots are NOT "
      "filtered \xe2\x80\x94 all open windows are visible, and input actions targeting "
@@ -971,7 +971,7 @@ static const tool_def TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"save_to_disk\":{\"type\":\"boolean\",\"description\":\"Save "
      "the image to disk so it can be attached to a message for the user. Returns the saved "
      "path in the tool result. Only set this when you intend to share the image \\u2014 "
-     "screenshots you're just looking at don't need saving.\"}},\"required\":[]}"},
+     "screenshots you're just looking at don't need saving.\"}},\"required\":[]}", true},
     {"zoom", t_zoom,
      "Take a higher-resolution screenshot of a specific region of the last full-screen "
      "screenshot. Use this liberally to inspect small text, button labels, or fine UI "
@@ -983,7 +983,7 @@ static const tool_def TOOLS[] = {
      "path in the tool result. Only set this when you intend to share the image \\u2014 "
      "screenshots you're just looking at don't need saving.\"},\"region\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":4,\"maxItems\":4,\"description\":\"(x0, "
      "y0, x1, y1): Rectangle to zoom into, in the coordinate space of the most recent "
-     "full-screen screenshot. x0,y0 = top-left, x1,y1 = bottom-right.\"}},\"required\":[\"region\"]}"},
+     "full-screen screenshot. x0,y0 = top-left, x1,y1 = bottom-right.\"}},\"required\":[\"region\"]}", true},
     {"left_click", t_left_click,
      "Left-click at the given coordinates. The frontmost application must be in the session "
      "allowlist at the time of this call, or this tool returns an error and does nothing.",
@@ -991,7 +991,7 @@ static const tool_def TOOLS[] = {
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"double_click", t_double_click,
      "Double-click at the given coordinates. Selects a word in most text editors. The "
      "frontmost application must be in the session allowlist at the time of this call, "
@@ -1000,7 +1000,7 @@ static const tool_def TOOLS[] = {
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"triple_click", t_triple_click,
      "Triple-click at the given coordinates. Selects a line in most text editors. The "
      "frontmost application must be in the session allowlist at the time of this call, "
@@ -1009,7 +1009,7 @@ static const tool_def TOOLS[] = {
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"right_click", t_right_click,
      "Right-click at the given coordinates. Opens a context menu in most applications. "
      "The frontmost application must be in the session allowlist at the time of this call, "
@@ -1018,7 +1018,7 @@ static const tool_def TOOLS[] = {
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"middle_click", t_middle_click,
      "Middle-click (scroll-wheel click) at the given coordinates. The frontmost application "
      "must be in the session allowlist at the time of this call, or this tool returns "
@@ -1027,21 +1027,21 @@ static const tool_def TOOLS[] = {
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"type", t_type,
      "Type text into whatever currently has keyboard focus. The frontmost application "
      "must be in the session allowlist at the time of this call, or this tool returns "
      "an error and does nothing. Newlines are supported. For keyboard shortcuts use `key` "
      "instead.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text "
-     "to type.\"}},\"required\":[\"text\"]}"},
+     "to type.\"}},\"required\":[\"text\"]}", true},
     {"key", t_key,
      "Press a key or key combination (e.g. \"return\", \"escape\", \"cmd+a\", \"ctrl+shift+tab\"). "
      "The frontmost application must be in the session allowlist at the time of this call, "
      "or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifiers "
      "joined with \\\"+\\\", e.g. \\\"cmd+shift+a\\\".\"},\"repeat\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"description\":\"Number "
-     "of times to repeat the key press. Default is 1.\"}},\"required\":[\"text\"]}"},
+     "of times to repeat the key press. Default is 1.\"}},\"required\":[\"text\"]}", true},
     {"scroll", t_scroll,
      "Scroll at the given coordinates. The frontmost application must be in the session "
      "allowlist at the time of this call, or this tool returns an error and does nothing.",
@@ -1049,7 +1049,7 @@ static const tool_def TOOLS[] = {
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"},\"scroll_direction\":{\"type\":\"string\",\"enum\":[\"up\",\"down\",\"left\",\"right\"],\"description\":\"Direction "
      "to scroll.\"},\"scroll_amount\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"description\":\"Number "
-     "of scroll ticks.\"}},\"required\":[\"coordinate\",\"scroll_direction\",\"scroll_amount\"]}"},
+     "of scroll ticks.\"}},\"required\":[\"coordinate\",\"scroll_direction\",\"scroll_amount\"]}", true},
     {"left_click_drag", t_left_click_drag,
      "Press, move to target, and release. The frontmost application must be in the session "
      "allowlist at the time of this call, or this tool returns an error and does nothing.",
@@ -1058,20 +1058,20 @@ static const tool_def TOOLS[] = {
      "image, measured from the left edge. The server handles all scaling.\"},\"start_coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y) start point. If omitted, drags from the current cursor position. Horizontal pixel "
      "position read directly from the most recent screenshot image, measured from the "
-     "left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"mouse_move", t_mouse_move,
      "Move the mouse cursor without clicking. Useful for triggering hover states. The "
      "frontmost application must be in the session allowlist at the time of this call, "
      "or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
-     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}"},
+     "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"open_application", t_open_application,
      "Bring an application to the front, launching it if necessary. The target application "
      "must already be in the session allowlist \xe2\x80\x94 call request_access first. "
      "(Mavericks port: every app is granted.)",
      "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Display "
-     "name (e.g. \\\"Slack\\\") or bundle identifier (e.g. \\\"com.tinyspeck.slackmacgap\\\").\"}},\"required\":[\"app\"]}"},
+     "name (e.g. \\\"Slack\\\") or bundle identifier (e.g. \\\"com.tinyspeck.slackmacgap\\\").\"}},\"required\":[\"app\"]}", true},
     {"switch_display", t_switch_display,
      "Switch which monitor subsequent screenshots capture. Use this when the application "
      "you need is on a different monitor than the one shown. The screenshot tool tells "
@@ -1080,43 +1080,43 @@ static const tool_def TOOLS[] = {
      "Pass \"auto\" to return to automatic monitor selection.",
      "{\"type\":\"object\",\"properties\":{\"display\":{\"type\":\"string\",\"description\":\"Monitor "
      "name from the screenshot note (e.g. \\\"display 69731906\\\"), or \\\"auto\\\" to "
-     "re-enable automatic selection.\"}},\"required\":[\"display\"]}"},
+     "re-enable automatic selection.\"}},\"required\":[\"display\"]}", false},
     {"list_granted_applications", t_list_granted_applications,
      "List the applications currently in the session allowlist, plus the active grant "
      "flags and coordinate mode. No side effects. (Mavericks port: every running application "
      "is granted.)",
-     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}", false},
     {"read_clipboard", t_read_clipboard,
      "Read the current clipboard contents as text.",
-     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}", false},
     {"write_clipboard", t_write_clipboard,
      "Write text to the clipboard.",
-     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}"},
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}", false},
     {"wait", t_wait,
      "Wait for a specified duration.",
      "{\"type\":\"object\",\"properties\":{\"duration\":{\"type\":\"number\",\"description\":\"Duration "
-     "in seconds (0\\u2013100).\"}},\"required\":[\"duration\"]}"},
+     "in seconds (0\\u2013100).\"}},\"required\":[\"duration\"]}", false},
     {"cursor_position", t_cursor_position,
      "Get the current mouse cursor position. Returns image-pixel coordinates relative "
      "to the most recent screenshot, or logical points if no screenshot has been taken.",
-     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}", false},
     {"hold_key", t_hold_key,
      "Press and hold a key or key combination for the specified duration, then release. "
      "The frontmost application must be in the session allowlist at the time of this call, "
      "or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Key "
      "or chord to hold, e.g. \\\"space\\\", \\\"shift+down\\\".\"},\"duration\":{\"type\":\"number\",\"description\":\"Duration "
-     "in seconds (0\\u2013100).\"}},\"required\":[\"text\",\"duration\"]}"},
+     "in seconds (0\\u2013100).\"}},\"required\":[\"text\",\"duration\"]}", true},
     {"left_mouse_down", t_left_mouse_down,
      "Press the left mouse button at the current cursor position and leave it held. The "
      "frontmost application must be in the session allowlist at the time of this call, "
      "or this tool returns an error and does nothing. Use mouse_move first to position "
      "the cursor. Call left_mouse_up to release. Errors if the button is already held.",
-     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}", true},
     {"left_mouse_up", t_left_mouse_up,
      "Release the left mouse button at the current cursor position. Pairs with left_mouse_down. "
      "Safe to call even if the button is not currently held.",
-     "{\"type\":\"object\",\"properties\":{},\"required\":[]}"},
+     "{\"type\":\"object\",\"properties\":{},\"required\":[]}", true},
     {"computer_batch", t_computer_batch,
      "Execute a sequence of actions in ONE tool call. Each individual tool call requires "
      "a model\xe2\x86\x92" "API round trip (seconds); batching a predictable sequence "
@@ -1135,7 +1135,7 @@ static const tool_def TOOLS[] = {
      "y) drag start \\u2014 left_click_drag only. Omit to drag from current cursor.\"},\"duration\":{\"type\":\"number\",\"description\":\"For "
      "wait/hold_key: seconds.\"},\"action\":{\"type\":\"string\",\"enum\":[\"key\",\"type\",\"mouse_move\",\"left_click\",\"left_click_drag\",\"right_click\",\"middle_click\",\"double_click\",\"triple_click\",\"scroll\",\"hold_key\",\"screenshot\",\"cursor_position\",\"left_mouse_down\",\"left_mouse_up\",\"wait\"],\"description\":\"The "
      "action to perform.\"}},\"required\":[\"action\"]},\"minItems\":1,\"description\":\"List "
-     "of actions. Example: [{\\\"action\\\":\\\"left_click\\\",\\\"coordinate\\\":[100,200]},{\\\"action\\\":\\\"type\\\",\\\"text\\\":\\\"hello\\\"},{\\\"action\\\":\\\"key\\\",\\\"text\\\":\\\"Return\\\"}]\"}},\"required\":[\"actions\"]}"},
+     "of actions. Example: [{\\\"action\\\":\\\"left_click\\\",\\\"coordinate\\\":[100,200]},{\\\"action\\\":\\\"type\\\",\\\"text\\\":\\\"hello\\\"},{\\\"action\\\":\\\"key\\\",\\\"text\\\":\\\"Return\\\"}]\"}},\"required\":[\"actions\"]}", true},
 };
 
 #define NTOOLS (sizeof TOOLS / sizeof *TOOLS)

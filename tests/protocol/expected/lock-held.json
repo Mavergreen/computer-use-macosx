@@ -1,0 +1,21 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"screenshot: The desktop is in use by another computer-use session (pid 4242, Codex); try again when it ends.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\n  \\\"note\\\": \\\"Mavericks port: every running app reported as granted.\\\", \\n  \\\"grantFlags\\\": {\\n    \\\"systemKeyCombos\\\": true, \\n    \\\"clipboardWrite\\\": true, \\n    \\\"clipboardRead\\\": true\\n  }, \\n  \\\"granted\\\": [\\n    {\\n      \\\"tier\\\": \\\"full\\\", \\n      \\\"app\\\": \\\"com.apple.finder\\\"\\n    }\\n  ], \\n  \\\"screenshotFiltering\\\": \\\"none\\\", \\n  \\\"coordinateMode\\\": \\\"pixels\\\"\\n}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"left_click: The desktop is in use by another computer-use session (pid 4242, Codex); try again when it ends.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Waited 0s.\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"y\\\": 0, \\\"x\\\": 0, \\\"coordinateSpace\\\": \\\"logical_points\\\"}\"}],\"isError\":false}}"
+],
+"calls": [
+["list_running_applications", {}],
+["resolve_app", {"name": "TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["list_running_applications", {}],
+["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 1}],
+["wait", {"ms": 0}],
+["cursor_position", {}]
+],
+"exit": 0
+}

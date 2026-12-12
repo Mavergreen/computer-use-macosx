@@ -76,6 +76,7 @@ typedef struct {
     tool_fn run;
     const char *description;    /* UTF-8 */
     const char *schema;         /* the inputSchema, as JSON */
+    bool desktop;               /* drives the desktop: needs the desktop lock */
 } tool_def;
 
 /* An image item: base64 JPEG data. */
