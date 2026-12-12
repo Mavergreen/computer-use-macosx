@@ -2,6 +2,7 @@
  "unhide_idle": 3,
  "runs": [
   {"steps": [
+   ["call", "open_application", {"app": "TextEdit"}],
    ["activate", "TextEdit"],
    ["call", "key", {"text": "a"}],
    ["call", "open_application", {"app": "Stickies"}],
@@ -44,7 +45,7 @@
    ["sigterm"],
    ["visible", "TextEdit", "true", 5]
   ]},
-  {"env": {"CU_MAVERICKS_HOST": "none", "CU_MAVERICKS_APPS": "com.apple.Safari", "CU_MAVERICKS_GRANTS": ""}, "steps": [
+  {"needs": ["Safari", "Preview"], "env": {"CU_MAVERICKS_HOST": "none", "CU_MAVERICKS_APPS": "com.apple.Safari", "CU_MAVERICKS_GRANTS": ""}, "steps": [
    ["expect_call", "list_granted_applications", {}, {"contains": ["com.apple.Safari", "\"view\"", "\"hide\""], "absent": ["TextEdit"]}],
    ["call_via_panel", "request_access", {"apps": ["TextEdit"], "reason": "desktop parity: grant TextEdit through the panel"}, {"contains": ["com.apple.TextEdit", "\"full\""]}],
    ["no_panel"],

@@ -406,7 +406,7 @@ fire where nothing can be hidden.
 `tests/desktop/drive.py` against a real 10.9 desktop, with TextEdit as the
 hosting terminal and Stickies as the target app, and diffs the normalized
 transcript against `tests/desktop/expected.json` (recorded from 20261202.1,
-by `drive.py --match`, which accepts `mentions` as above; none is needed now, because the engine reproduces the host-focus refusal byte for byte). The scenario's runs set `CU_MAVERICKS_APPS` to the apps they drive (TextEdit, Stickies), so they never wait on the approval panel. A third run, with no `CU_MAVERICKS_APPS`, asks for TextEdit and answers the panel as the person would, as described below.
+by `drive.py --match`, which accepts `mentions` as above; none is needed now, because the engine reproduces the host-focus refusal byte for byte). `desktop-parity.sh` sets `CU_MAVERICKS_APPS` for the first two runs to Stickies and Finder (approved so that the click at the screen's centre may land on the desktop); TextEdit is the host and never granted, and `open_application` of it is recorded as a refusal. They never wait on the approval panel. A third run sets it to Safari (view-only), asks for TextEdit with a host-less engine and answers the panel as the person would, as described below. It needs Safari and Preview not running; when one is, the run is skipped with a message and the transcript is compared without it, and no app the test did not launch is ever quit.
 Recording twice gives identical transcripts. What varies on a real desktop is
 normalized or left out:
 

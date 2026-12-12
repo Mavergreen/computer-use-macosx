@@ -403,9 +403,9 @@ engine_command() {
   if [ "$envmode" = codex ]; then
     printf '/usr/bin/env -i'
     for v in $codex_vars; do printf ' %s="$%s"' "$v" "$v"; done
-    printf ' CU_MAVERICKS_LOG=%s CU_MAVERICKS_UNHIDE_IDLE=%s CU_MAVERICKS_APPS=%s %s   (each name only when set)\n' "$(q "$dir/engine.log")" "$idle" "$bid" "$(q "$engine")"
+    printf ' CU_MAVERICKS_LOG=%s CU_MAVERICKS_UNHIDE_IDLE=%s CU_MAVERICKS_APPROVALS=off %s   (each name only when set)\n' "$(q "$dir/engine.log")" "$idle" "$(q "$engine")"
   else
-    printf 'unset CU_MAVERICKS_HOST; /usr/bin/env CU_MAVERICKS_LOG=%s CU_MAVERICKS_UNHIDE_IDLE=%s CU_MAVERICKS_APPS=%s %s\n' "$(q "$dir/engine.log")" "$idle" "$bid" "$(q "$engine")"
+    printf 'unset CU_MAVERICKS_HOST; /usr/bin/env CU_MAVERICKS_LOG=%s CU_MAVERICKS_UNHIDE_IDLE=%s CU_MAVERICKS_APPROVALS=off %s\n' "$(q "$dir/engine.log")" "$idle" "$(q "$engine")"
   fi
 }
 
@@ -447,8 +447,8 @@ write_cell() {
       echo 'unset CU_MAVERICKS_HOST'
       echo 'set -- /usr/bin/env'
     fi
-    # spec: .superpowers/specs/2026-12-12-app-approvals-design.md "Tests" -- the engine asks the person about an app it is not told to grant, and a run with nobody there must never wait on a panel, so the terminal under test is named in CU_MAVERICKS_APPS; it stays hidden and refused as the host (the design's "The host stays stronger than any tier"), which is what the cell checks
-    echo "set -- \"\$@\" CU_MAVERICKS_LOG=\"\$dir/engine.log\" CU_MAVERICKS_UNHIDE_IDLE=$idle CU_MAVERICKS_APPS=$bid"
+    # spec: .superpowers/specs/2026-12-12-app-approvals-design.md "Goals" (the wild west switch) -- the matrix tests the host guard, which stays on with CU_MAVERICKS_APPROVALS=off, so the cell asks no one and hides no app but its terminal
+    echo "set -- \"\$@\" CU_MAVERICKS_LOG=\"\$dir/engine.log\" CU_MAVERICKS_UNHIDE_IDLE=$idle CU_MAVERICKS_APPROVALS=off"
     echo '"$@" /usr/bin/env > "$dir/engine-env"'
     echo "/usr/bin/python2.7 \"\$dir/../driver.py\" \"\$dir/result\" $(q "$bid") \"\$dir/../helper.py\" $idle -- \"\$@\" \"\$engine\""
   } > "$dir/inner.sh"

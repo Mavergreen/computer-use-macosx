@@ -48,9 +48,13 @@ then checks, without recording anything, that typing into Safari (granted
 view-only through "env") is refused, that Preview, which nothing granted, is
 hidden for a screenshot and shown again when idle, and that the panel is in
 no screenshot. These steps raise CheckFailed, which stops the run like
-NotReady. TextEdit, Stickies, Safari and Preview must not be running at the
-start; all are quit without saving at the end, Stickies' database is put back
-as it was, and the clipboard's text is restored.
+NotReady. no_panel looks at the window list after the reply, because the busy
+rule keeps a screenshot from running during an approval. TextEdit and Stickies
+must not be running at the start; both are quit without saving at the end,
+Stickies' database is put back as it was, and the clipboard's text is
+restored. A run with "needs" (Safari and Preview) is skipped, and said to be,
+when one of them is running; only apps the test launched are quit, never one
+you had open.
 
 The notes "N other apps not granted for this session are hidden." in a
 screenshot's reply are left out of the transcript: the count depends on what
@@ -103,7 +107,7 @@ RUN_DEADLINE = 300
 READY_WAIT = 3
 BUNDLES = {"TextEdit": "com.apple.TextEdit", "Stickies": "com.apple.Stickies",
            "Safari": "com.apple.Safari", "Preview": "com.apple.Preview"}
-APPS = ("TextEdit", "Stickies", "Safari", "Preview")
+APPS = ("TextEdit", "Stickies")
 # The panel's title, in src/mac/backend.m's alloc_panel.
 PANEL_TITLE = u"Approve apps for this session"
 # "Allow for this session" is 180 x 32 points at the panel's bottom right,
@@ -113,6 +117,7 @@ PANEL_TITLE = u"Approve apps for this session"
 ALLOW_FROM_RIGHT = 104
 ALLOW_FROM_BOTTOM = 30
 PANEL_WAIT = 15
+SKIPPED = "skipped run: already running:"
 OTHERS_HIDDEN = re.compile(u"^\\d+ other apps? not granted for this session (is|are) hidden\\.$")
 INPUT_TOOLS = frozenset([
     "key", "type", "hold_key", "computer_batch", "left_click", "right_click",
@@ -630,7 +635,7 @@ def placed_step(geo, record, found=None):
                        "front window to place TextEdit over")
 
 
-def run(executable, scenario, work, shots, transcript):
+def run(executable, scenario, work, shots, transcript, launched):
     norm = Normalizer(work)
     tmpjpegs = []
 
@@ -650,6 +655,13 @@ def run(executable, scenario, work, shots, transcript):
               "-ApplePersistenceIgnoreState", "YES"])
         record("TextEdit visible before the server starts", wait_visible("TextEdit", "true", 15))
         for part in scenario["runs"]:
+            busy = [a for a in part.get("needs", []) if running(a)]
+            if busy:
+                print("drive.py: skipping a run: {0} already running, and this test never quits or "
+                      "launches an app you had open".format(" and ".join(busy)), file=sys.stderr)
+                transcript.append([SKIPPED + " " + " and ".join(busy), True])
+                continue
+            launched.extend(part.get("needs", []))
             run_env = dict(env)
             for k, v in (part.get("env") or {}).items():
                 run_env[str(k)] = str(v)
@@ -867,6 +879,9 @@ def match(expected, got):
         want = json.load(f)
     with open(got) as f:
         have = json.load(f)
+    if have and have[-1][0].startswith(SKIPPED):
+        print("drive.py: {0} compared without the run that was skipped".format(have[-1][0]), file=sys.stderr)
+        want, have = want[:len(have) - 1], have[:-1]
     problems = match_transcripts(want, have)
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -1169,17 +1184,18 @@ def drive(argv):
     work = tempfile.mkdtemp(prefix="cu-desktop-parity.")
     transcript = []
     not_ready = None
+    launched = []
     try:
         if os.path.exists(STICKIES_DB):
             stickies_backup = os.path.join(work, "StickiesDatabase")
             shutil.copy2(STICKIES_DB, stickies_backup)
         try:
-            run(executable, scenario, work, shots, transcript)
+            run(executable, scenario, work, shots, transcript, launched)
         except (NotReady, CheckFailed) as e:
             not_ready = e
     finally:
         tearing_down()
-        for app in APPS:
+        for app in APPS + tuple(launched):
             quit_app(app)
         if stickies_backup:
             shutil.copy2(stickies_backup, STICKIES_DB)

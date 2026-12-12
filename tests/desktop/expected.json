@@ -376,7 +376,7 @@
       "inputSchema": {
        "properties": {
         "display": {
-         "description": "Monitor name from the screenshot note (e.g. \"display 69731906\"), or \"auto\" to re-enable automatic selection.",
+         "description": "Monitor name from the screenshot note (e.g. \"display <display-1>\"), or \"auto\" to re-enable automatic selection.",
          "type": "string"
         }
        },
@@ -576,13 +576,29 @@
   }
  ],
  [
+  "call open_application",
+  {
+   "id": 3,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "\"TextEdit\" is not granted for this session — it is the terminal hosting this client session.",
+      "type": "text"
+     }
+    ],
+    "isError": true
+   }
+  }
+ ],
+ [
   "frontmost after activating TextEdit",
   "TextEdit"
  ],
  [
   "call key",
   {
-   "id": 3,
+   "id": 4,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -598,7 +614,7 @@
  [
   "call open_application",
   {
-   "id": 4,
+   "id": 5,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -614,7 +630,7 @@
  [
   "call screenshot",
   {
-   "id": 5,
+   "id": 6,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -638,7 +654,7 @@
  [
   "call write_clipboard",
   {
-   "id": 6,
+   "id": 7,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -654,7 +670,7 @@
  [
   "call read_clipboard",
   {
-   "id": 7,
+   "id": 8,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -670,7 +686,7 @@
  [
   "call mouse_move",
   {
-   "id": 8,
+   "id": 9,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -686,7 +702,7 @@
  [
   "call cursor_position",
   {
-   "id": 9,
+   "id": 10,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -702,7 +718,7 @@
  [
   "call zoom",
   {
-   "id": 10,
+   "id": 11,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -726,7 +742,7 @@
  [
   "call computer_batch",
   {
-   "id": 11,
+   "id": 12,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -742,7 +758,7 @@
  [
   "call read_clipboard",
   {
-   "id": 12,
+   "id": 13,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -770,7 +786,7 @@
  [
   "call open_application",
   {
-   "id": 13,
+   "id": 14,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -793,7 +809,7 @@
  [
   "call left_click",
   {
-   "id": 14,
+   "id": 15,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -828,7 +844,7 @@
  [
   "call left_click",
   {
-   "id": 15,
+   "id": 16,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -848,7 +864,7 @@
  [
   "call screenshot",
   {
-   "id": 16,
+   "id": 17,
    "jsonrpc": "2.0",
    "result": {
     "content": [
@@ -1254,7 +1270,7 @@
       "inputSchema": {
        "properties": {
         "display": {
-         "description": "Monitor name from the screenshot note (e.g. \"display 69731906\"), or \"auto\" to re-enable automatic selection.",
+         "description": "Monitor name from the screenshot note (e.g. \"display <display-1>\"), or \"auto\" to re-enable automatic selection.",
          "type": "string"
         }
        },
@@ -1858,7 +1874,7 @@
       "inputSchema": {
        "properties": {
         "display": {
-         "description": "Monitor name from the screenshot note (e.g. \"display 69731906\"), or \"auto\" to re-enable automatic selection.",
+         "description": "Monitor name from the screenshot note (e.g. \"display <display-1>\"), or \"auto\" to re-enable automatic selection.",
          "type": "string"
         }
        },
