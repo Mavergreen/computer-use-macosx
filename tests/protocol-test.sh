@@ -135,6 +135,23 @@ if [ "$fail" -ne 0 ] || [ "$pass" -eq 0 ]; then
 fi
 echo "PASS: $pass protocol scenarios match the recordings ($cc)"
 
+# spec: 2026-12-12-app-approvals Task 1: --emit writes what the engine does now, so replaying each scenario against its own emission must match
+emitted=0
+for s in "$proto"/scenarios/*.json; do
+  [ -f "$s" ] || continue
+  if ! "$tmp/runner" --emit "$s" > "$tmp/emitted.json"; then
+    echo "FAIL: runner --emit $(basename "$s") ($cc)" >&2
+    exit 1
+  fi
+  if ! "$tmp/runner" "$s" "$tmp/emitted.json" > "$tmp/emit.out" 2>&1; then
+    echo "FAIL: the emission of $(basename "$s") does not match the engine ($cc)" >&2
+    sed 's/^/  /' "$tmp/emit.out" | cut -c1-300 >&2
+    exit 1
+  fi
+  emitted=$((emitted + 1))
+done
+echo "PASS: runner --emit reproduces $emitted scenarios ($cc)"
+
 # spec: 2026-12-09-idiomatic-engine Task 4 (live mode): loop_posix_run on a pipe, with the real clock and signals, over the fake backend
 unset CU_MAVERICKS_UNHIDE_IDLE
 live() {

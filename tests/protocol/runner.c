@@ -1,4 +1,5 @@
 /* runner [--tools-list] SCENARIO EXPECTED
+   runner --emit SCENARIO
    runner --input-lines SCENARIO
    runner --check-stdout EXPECTED FILE [STATUS]
    runner --check-calls EXPECTED FILE
@@ -54,6 +55,11 @@
    --self-test-mentions checks that rule against built-in cases.
 
    --tools-list compares only the tools/list replies.
+
+   --emit replays SCENARIO as above and writes to stdout an expected file of
+   what the engine did: {"stdout": [...], "calls": [...], "exit": N}, one
+   entry per line, every stdout entry a plain string. It compares nothing.
+   reexpect.sh turns that into a new expected file.
 
    --input-lines writes the scenario's input lines as stdin bytes, each
    followed by a newline; {"idle": N} and host entries are left out.
@@ -1179,10 +1185,46 @@ static void idle(yyjson_val *marker)
     }
 }
 
+/* --emit: the run as an expected file, each stdout line a string and each
+   call an array, one per line. */
+static void emit(int status)
+{
+    const yyjson_write_flag flags = YYJSON_WRITE_ALLOW_INF_AND_NAN | YYJSON_WRITE_ALLOW_INVALID_UNICODE |
+                                    YYJSON_WRITE_ESCAPE_UNICODE;
+    yyjson_mut_doc *calls = fake_calls_doc();
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *c;
+    yyjson_mut_arr_iter it;
+    size_t i;
+    char *text;
+    if (!d) abort();
+    fputs("{\n\"stdout\": ", stdout);
+    if (g_nout == 0) fputs("[]", stdout);
+    for (i = 0; i < g_nout; i++) {
+        yyjson_mut_val *v = yyjson_mut_strncpy(d, g_out[i].s, g_out[i].n);
+        text = yyjson_mut_val_write(v, flags, NULL);
+        if (!text) abort();
+        printf("%s%s%s", i ? ",\n" : "[\n", text, i + 1 == g_nout ? "\n]" : "");
+        free(text);
+    }
+    fputs(",\n\"calls\": ", stdout);
+    i = 0;
+    yyjson_mut_arr_iter_init(yyjson_mut_doc_get_root(calls), &it);
+    while ((c = yyjson_mut_arr_iter_next(&it)) != NULL) {
+        text = yyjson_mut_val_write(c, flags, NULL);
+        if (!text) abort();
+        printf("%s%s", i++ ? ",\n" : "[\n", text);
+        free(text);
+    }
+    fputs(i ? "\n]" : "[]", stdout);
+    printf(",\n\"exit\": %d\n}\n", status);
+    yyjson_mut_doc_free(d);
+}
+
 /* Replay: the scenario through core_handle_line on the virtual clock. */
 static int replay(int argc, char **argv)
 {
-    bool tools_only = false, ok;
+    bool tools_only = false, emitting = false, ok;
     const char *scenario_path, *expected_path;
     char name[256];
     yyjson_doc *scenario, *want, *defaults;
@@ -1197,8 +1239,14 @@ static int replay(int argc, char **argv)
         argc--;
         argv++;
     }
-    if (argc != 3) {
+    else if (argc > 1 && strcmp(argv[1], "--emit") == 0) {
+        emitting = true;
+        argc--;
+        argv++;
+    }
+    if (argc != (emitting ? 2 : 3)) {
         fprintf(stderr, "usage: runner [--tools-list] SCENARIO EXPECTED\n"
+                        "       runner --emit SCENARIO\n"
                         "       runner --input-lines SCENARIO\n"
                         "       runner --check-stdout EXPECTED FILE [STATUS]\n"
                         "       runner --check-calls EXPECTED FILE\n"
@@ -1206,10 +1254,10 @@ static int replay(int argc, char **argv)
         return 2;
     }
     scenario_path = argv[1];
-    expected_path = argv[2];
+    expected_path = emitting ? "" : argv[2];
     base_name(scenario_path, name, sizeof name);
     scenario = load_json(scenario_path);
-    want = load_json(expected_path);
+    want = emitting ? NULL : load_json(expected_path);
     defaults = load_defaults(scenario_path);
 
     if (!fake_configure(yyjson_doc_get_root(scenario), yyjson_doc_get_root(defaults), &err)) {
@@ -1245,6 +1293,10 @@ static int replay(int argc, char **argv)
         core_shutdown();
     }
 
+    if (emitting) {
+        emit(status);
+        return 0;
+    }
     if (tools_only) {
         ok = compare_tools_list(yyjson_doc_get_root(want));
         printf("%s %s (tools/list)\n", ok ? "PASS" : "FAIL", name);
