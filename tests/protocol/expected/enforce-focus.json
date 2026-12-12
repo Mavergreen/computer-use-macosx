@@ -8,7 +8,9 @@
 "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Mouse button released.\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Safari\\\" is granted view-only \u2014 clicking and typing are refused.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Terminal\\\" is granted click-only \u2014 typing and key presses are refused.\"}],\"isError\":true}}",
-"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Terminal\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\"}],\"isError\":true}}"
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Terminal\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}"
 ],
 "calls": [
 ["resolve_app", {"name": "com.apple.Safari"}],
@@ -36,6 +38,8 @@
 ["list_running_applications", {}],
 ["frontmost_bundle", {}],
 ["host_display_name", {}],
+["frontmost_bundle", {}],
+["frontmost_bundle", {}],
 ["unhide_host", {"bundle_id": null}]
 ],
 "exit": 0

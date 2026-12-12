@@ -5,7 +5,8 @@
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"TextEdit\\\".\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"com.example.Host\\\" is not granted for this session \u2014 it is the terminal hosting this client session.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Could not open \\\"Nope\\\". Check the name or bundle id \u2014 installed apps are listed in the request_access schema.\"}],\"isError\":true}}",
-"{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Preview\\\" could be any of Preview (com.apple.Preview), Preview (org.example.Preview); name it by bundle id.\"}],\"isError\":true}}"
+"{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Preview\\\" could be any of Preview (com.apple.Preview), Preview (org.example.Preview); name it by bundle id.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"the text editor\\\".\"}],\"isError\":false}}"
 ],
 "calls": [
 ["resolve_app", {"name": "TextEdit"}],
@@ -14,10 +15,12 @@
 ["app_tier", {"bundle_id": "com.example.Host"}],
 ["resolve_app", {"name": "Preview"}],
 ["resolve_app", {"name": "TextEdit"}],
-["open_application", {"app": "TextEdit", "wait_seconds": 3.0}],
+["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}],
 ["resolve_app", {"name": "com.example.Host"}],
 ["resolve_app", {"name": "Nope"}],
-["resolve_app", {"name": "Preview"}]
+["resolve_app", {"name": "Preview"}],
+["resolve_app", {"name": "the text editor"}],
+["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}]
 ],
 "exit": 0
 }

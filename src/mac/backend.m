@@ -51,6 +51,7 @@
 #import <Foundation/Foundation.h>
 
 #include <errno.h>
+#include <libproc.h>
 #include <math.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -1646,11 +1647,22 @@ OUT_OF_LINE static char *bundle_of_pid(pid_t pid)
     }
 }
 
-/* Whether a window's owner name is the window server's. */
-static bool is_window_server(CFTypeRef name)
+/* Whether a window belongs to the window server itself: its owner is named
+   "Window Server" and the owner pid runs a WindowServer binary under
+   /System (on 10.9, CoreGraphics.framework's), which a process that only
+   names itself so cannot. */
+static bool is_window_server(CFTypeRef name, pid_t pid)
 {
-    return name && CFGetTypeID(name) == CFStringGetTypeID() &&
-           CFStringCompare((CFStringRef)name, CFSTR("Window Server"), 0) == kCFCompareEqualTo;
+    static const char dir[] = "/System/Library/", base[] = "/WindowServer";
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    size_t n;
+    if (!name || CFGetTypeID(name) != CFStringGetTypeID() ||
+        CFStringCompare((CFStringRef)name, CFSTR("Window Server"), 0) != kCFCompareEqualTo)
+        return false;
+    if (proc_pidpath(pid, path, sizeof path) <= 0) return false;
+    n = strlen(path);
+    return strncmp(path, dir, sizeof dir - 1) == 0 && n >= sizeof base - 1 &&
+           strcmp(path + n - (sizeof base - 1), base) == 0;
 }
 
 /* Apps whose windows are the system's furniture, which cu_owner_at_point
@@ -1660,59 +1672,87 @@ static const char *const FURNITURE[] = {
     "com.apple.dock", "com.apple.systemuiserver", "com.apple.Spotlight", "com.apple.notificationcenterui",
 };
 
+keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owner_bundle, bool in_menu_bar)
+{
+    size_t k;
+    if (window_server) {
+        if (layer >= kCGMainMenuWindowLevel) return OWNER_FRONTMOST;
+        return layer < kCGNormalWindowLevel ? OWNER_FINDER : OWNER_UNKNOWN;
+    }
+    if (!owner_bundle) return OWNER_UNKNOWN;
+    for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
+        if (strcmp(owner_bundle, FURNITURE[k]) == 0) return OWNER_FINDER;
+    if (layer == kCGStatusWindowLevel && in_menu_bar) return OWNER_FINDER;
+    return OWNER_APP;
+}
+
+bool keys_in_menu_bar(const keys_rect *w, const keys_rect *d, size_t n, double thickness)
+{
+    size_t i;
+    for (i = 0; i < n; i++)
+        if (w->x >= d[i].x && w->x + w->width <= d[i].x + d[i].width && w->y >= d[i].y &&
+            w->y + w->height <= d[i].y + thickness)
+            return true;
+    return false;
+}
+
 /* The topmost visible window holding the point decides, front to back as
-   the window server lists them, desktop elements included:
-     - the window server's own windows: at the menu bar's level and above
-       (the menu bar, open menus) the frontmost app, below the normal level
-       (the desktop) the Finder, and otherwise unknown;
-     - the furniture above, and any window at the status-item level (menu
-       extras of other apps), the Finder;
-     - any other window, its owner's bundle id ("" when it has none).
-   Open menus of an app belong to its pid, so they count as that app's. */
+   the window server lists them, desktop elements included, by
+   keys_window_owner's rule. */
 bool cu_owner_at_point(double x, double y, char **bundle_id, cu_error *err)
 {
     @autoreleasepool {
-        CGWindowLevel menu_level = CGWindowLevelForKey(kCGMainMenuWindowLevelKey);
-        CGWindowLevel status_level = CGWindowLevelForKey(kCGStatusWindowLevelKey);
+        CGDirectDisplayID ids[MAX_DISPLAYS];
+        keys_rect bars[MAX_DISPLAYS];
+        uint32_t nd = 0, k;
+        double thickness = [[NSStatusBar systemStatusBar] thickness];
         CFArrayRef raw;
         CFIndex i, n;
         *bundle_id = NULL;
+        if (CGGetActiveDisplayList(MAX_DISPLAYS, ids, &nd) != kCGErrorSuccess) nd = 0;
+        for (k = 0; k < nd; k++) {
+            CGRect r = CGDisplayBounds(ids[k]);
+            bars[k].x = r.origin.x;
+            bars[k].y = r.origin.y;
+            bars[k].width = r.size.width;
+            bars[k].height = r.size.height;
+        }
         raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
         n = raw ? CFArrayGetCount(raw) : 0;
-        for (i = 0; i < n && !*bundle_id; i++) {
+        for (i = 0; i < n; i++) {
             CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
-            double bx, by, bw, bh;
+            keys_rect r;
             int64_t layer = whole(info_num(w, kCGWindowLayer, 0));
+            pid_t pid = (pid_t)info_num(w, kCGWindowOwnerPID, 0);
+            bool server;
             char *owner;
-            size_t k;
             if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
             b = info_get(w, kCGWindowBounds);
-            bx = info_num(b, CFSTR("X"), 0);
-            by = info_num(b, CFSTR("Y"), 0);
-            bw = info_num(b, CFSTR("Width"), 0);
-            bh = info_num(b, CFSTR("Height"), 0);
-            if (!(bx <= x && x < bx + bw && by <= y && y < by + bh)) continue;
-            owner = bundle_of_pid((pid_t)info_num(w, kCGWindowOwnerPID, 0));
-            if (owner && is_window_server(info_get(w, kCGWindowOwnerName))) {
+            r.x = info_num(b, CFSTR("X"), 0);
+            r.y = info_num(b, CFSTR("Y"), 0);
+            r.width = info_num(b, CFSTR("Width"), 0);
+            r.height = info_num(b, CFSTR("Height"), 0);
+            if (!(r.x <= x && x < r.x + r.width && r.y <= y && y < r.y + r.height)) continue;
+            server = is_window_server(info_get(w, kCGWindowOwnerName), pid);
+            owner = server ? NULL : bundle_of_pid(pid);
+            switch (keys_window_owner(layer, server, owner, keys_in_menu_bar(&r, bars, nd, thickness))) {
+            case OWNER_FRONTMOST:
                 free(owner);
-                owner = NULL;
-            }
-            if (!owner) {
-                /* No application: the window server. */
-                if (layer >= menu_level) {
-                    if (raw) CFRelease(raw);
-                    return cu_frontmost_bundle(bundle_id, err);
-                }
-                *bundle_id = xstrdup(layer < 0 ? "com.apple.finder" : "");
+                if (raw) CFRelease(raw);
+                return cu_frontmost_bundle(bundle_id, err);
+            case OWNER_FINDER:
+                free(owner);
+                *bundle_id = xstrdup("com.apple.finder");
+                break;
+            case OWNER_UNKNOWN:
+                free(owner);
+                *bundle_id = xstrdup("");
+                break;
+            case OWNER_APP:
+                *bundle_id = owner;
                 break;
             }
-            for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
-                if (strcmp(owner, FURNITURE[k]) == 0) break;
-            if (k < sizeof FURNITURE / sizeof *FURNITURE || layer == status_level) {
-                free(owner);
-                owner = xstrdup("com.apple.finder");
-            }
-            *bundle_id = owner;
+            break;
         }
         if (raw) CFRelease(raw);
         if (!*bundle_id) *bundle_id = xstrdup("");

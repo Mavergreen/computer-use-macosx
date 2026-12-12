@@ -4,7 +4,7 @@
 "env": {"CU_MAVERICKS_APPS": "TextEdit,com.example.Host"},
 "listdir": {},
 "canned": {
- "resolve_app": [null, null, null, null, null, [], [{"bundleId": "com.apple.Preview", "displayName": "Preview"}, {"bundleId": "org.example.Preview", "displayName": "Preview"}]]
+ "resolve_app": [null, null, null, null, null, [], [{"bundleId": "com.apple.Preview", "displayName": "Preview"}, {"bundleId": "org.example.Preview", "displayName": "Preview"}], [{"bundleId": "com.apple.TextEdit", "displayName": "TextEdit"}]]
 },
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
@@ -13,6 +13,7 @@
  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"TextEdit\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"com.example.Host\"}}}",
  "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Nope\"}}}",
- "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Preview\"}}}"
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Preview\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"the text editor\"}}}"
 ]
 }

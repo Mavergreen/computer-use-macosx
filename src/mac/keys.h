@@ -37,4 +37,26 @@ bool keys_repeat_count(int repeat, int *count, cu_error *err);
    error. */
 bool keys_scroll_deltas(cu_scroll_dir dir, int64_t amount, int32_t *dy, int32_t *dx, cu_error *err);
 
+/* What cu_owner_at_point counts the topmost window at the point as. */
+typedef enum { OWNER_APP, OWNER_FRONTMOST, OWNER_FINDER, OWNER_UNKNOWN } keys_owner;
+
+typedef struct { double x, y, width, height; } keys_rect;
+
+/* The rule, for a window at layer:
+   - the window server's own (window_server: owned by the WindowServer
+     process itself): at the menu bar's level and above (the menu bar, open
+     menus) the frontmost app, below the normal level (the desktop) the
+     Finder, and otherwise unknown;
+   - another process that is not an app (owner_bundle NULL): unknown;
+   - the Dock, SystemUIServer, Spotlight and Notification Center: the
+     Finder;
+   - a window at the status-item level that lies within a menu bar
+     (in_menu_bar; a menu extra): the Finder;
+   - otherwise its owner app (OWNER_APP), whose bundle id may be "". */
+keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owner_bundle, bool in_menu_bar);
+
+/* Whether the window lies within the menu bar of one of the displays: the
+   top thickness points of its bounds, in global points. */
+bool keys_in_menu_bar(const keys_rect *window, const keys_rect *displays, size_t n, double thickness);
+
 #endif

@@ -88,7 +88,7 @@
 ["frontmost_bundle", {}],
 ["mouse_move", {"x": 10.0, "y": 20.0}],
 ["resolve_app", {"name": "Safari"}],
-["open_application", {"app": "Safari", "wait_seconds": 3.0}],
+["open_application", {"app": "com.apple.Safari", "wait_seconds": 3.0}],
 ["list_displays", {}],
 ["list_running_applications", {}],
 ["write_clipboard", {"text": "copied"}],

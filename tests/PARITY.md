@@ -191,18 +191,25 @@ re-expected it. The departures are:
   `type`, `key` and `hold_key`; `left_mouse_up` is never refused. The
   pointer tools then check the app owning what is at the point
   (`cu_owner_at_point`, which replaced `cu_host_window_at_point`); an owner
-  the backend cannot tell is refused as "An unknown window". An unknown
-  frontmost app passes, as it passed the host guard, which `host-guard`,
-  `framing` and `simple-host` record. `key` and `hold_key` need the
+  the backend cannot tell is refused as "An unknown window", and an
+  unknown frontmost app as "An app this server cannot identify". Python
+  typed into an unknown frontmost app, as its host guard let it through:
+  `host-guard` (id 22), `framing` (id 22) and `simple-host` (ids 6 and 7)
+  now record that refusal, with Python's recording under `recorded`;
+  `simple-host`'s `engine_canned` drops the window lists and hides those
+  two calls no longer make, so its later replies stay as they were. `key` and `hold_key` need the
   `systemKeyCombos` flag for a system combo (`src/core/tools.c` lists them),
   `read_clipboard` and `write_clipboard` need `clipboardRead` and
   `clipboardWrite`, and `open_application` needs its app, resolved by
-  `cu_resolve_app`, granted at any tier (`enforce-*`). With approvals off
+  `cu_resolve_app`, granted at any tier, and launches that app by its
+  bundle id, so the backend cannot read the name as another app; its
+  reply still names the app as the client did (`enforce-*`). With approvals off
   only the host check runs (`approvals-off`). The earlier scenarios now grant what their
-  calls use, so their replies are unchanged and only their calls differ:
+  calls use, so their other replies are unchanged and only their calls differ:
   `resolve_app` and `app_tier` at start-up, `frontmost_bundle` where there
   is no host, `owner_at_point` where Python had `host_window_at_point`, and
-  `resolve_app` before `open_application`. `CU_MAVERICKS_APPS` adds
+  `resolve_app` before `open_application`, which is then called with the
+  resolved bundle id. `CU_MAVERICKS_APPS` adds
   `com.apple.finder`, the fake's default frontmost app and point owner, and
   `CU_MAVERICKS_GRANTS` the three flags. Where a `request_access` reply
   lists every grant (`host-none`, `malformed`, `simple-tools`,

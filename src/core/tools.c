@@ -267,6 +267,15 @@ static bool quoted_app_name(const char *bundle_id, char **quoted, cu_error *err)
     return true;
 }
 
+/* A name for refuse_app that is not an app's: a malloc'd copy. */
+static bool plain_name(const char *text, char **name)
+{
+    *name = malloc(strlen(text) + 1);
+    if (!*name) abort();
+    strcpy(*name, text);
+    return true;
+}
+
 bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
     char *front, *name;
@@ -292,16 +301,13 @@ bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *er
         free(name);
         return true;
     }
-    /* An unknown frontmost app ("") passes, as it passed the host check
-       before approvals: refusing it would change the recorded replies of
-       host-guard, framing and simple-host. Pointer input still meets the
-       point check, which refuses an unknown owner. */
-    if (grants_off() || !*front || grant_allows(front, kind, &state, &tier)) {
+    /* An unknown frontmost app ("") is never granted: refused. */
+    if (grants_off() || grant_allows(front, kind, &state, &tier)) {
         free(front);
         return true;
     }
     *blocked = true;
-    named = quoted_app_name(front, &name, err);
+    named = *front ? quoted_app_name(front, &name, err) : plain_name("An app this server cannot identify", &name);
     free(front);
     if (!named) return false;
     refuse_app(out, name, state, tier);
@@ -337,15 +343,8 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
         return true;
     }
     *blocked = true;
-    if (*owner) {
-        named = quoted_app_name(owner, &name, err);
-    } else {
-        /* Nothing that could be granted owns it: refused, never let through. */
-        name = malloc(sizeof "An unknown window");
-        if (!name) abort();
-        strcpy(name, "An unknown window");
-        named = true;
-    }
+    /* Nothing that could be granted owns it: refused, never let through. */
+    named = *owner ? quoted_app_name(owner, &name, err) : plain_name("An unknown window", &name);
     free(owner);
     if (!named) return false;
     refuse_app(out, name, state, tier);
@@ -632,8 +631,11 @@ static void matches_free(cu_app_match *m, size_t count)
 }
 
 /* open_application opens only a granted app, at any tier: the name must
-   mean one app (cu_resolve_app), granted and not a host. */
-static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked, cu_error *err)
+   mean one app (cu_resolve_app), granted and not a host. When it may go
+   ahead, *launch is that app's bundle id (malloc'd), which is what gets
+   launched, so that the backend cannot read the name as another app; NULL
+   with approvals off, when the name goes to the backend as before. */
+static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked, char **launch, cu_error *err)
 {
     cu_app_match *m;
     size_t count, i;
@@ -641,6 +643,7 @@ static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked
     cu_tier tier = CU_TIER_VIEW;
     text t = { NULL, 0, 0 };
     *blocked = false;
+    *launch = NULL;
     if (grants_off()) return true;
     if (!cu_resolve_app(app, n, &m, &count, err)) return false;
     if (count == 1 && !hosts_refresh(err)) {
@@ -665,6 +668,9 @@ static bool open_blocked(const char *app, size_t n, tool_out *out, bool *blocked
     } else if (*blocked) {
         text_putf(&t, "\"%s\"", m[0].display_name);
         refuse_app(out, t.s, state, tier);
+    } else {
+        *launch = m[0].bundle_id;
+        m[0].bundle_id = NULL;
     }
     matches_free(m, count);
     return true;
@@ -676,13 +682,16 @@ static bool t_open_application(yyjson_val *args, tool_out *out, cu_error *err)
     size_t n = 0;
     cu_launch r;
     text t = { NULL, 0, 0 };
-    bool blocked;
+    bool blocked, opened;
+    char *launch;
     if (arg_text(args, "app", &app, &n, err) != ARG_OK) return false;
-    if (!open_blocked(app, n, out, &blocked, err) || blocked) {
+    if (!open_blocked(app, n, out, &blocked, &launch, err) || blocked) {
         free(app);
         return blocked;
     }
-    if (!cu_open_application(app, n, &r, err)) {
+    opened = launch ? cu_open_application(launch, strlen(launch), &r, err) : cu_open_application(app, n, &r, err);
+    free(launch);
+    if (!opened) {
         free(app);
         return false;
     }

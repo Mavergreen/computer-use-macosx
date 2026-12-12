@@ -20,7 +20,8 @@
 
    And it checks cu_app_tier's tier and warnings for the family terminals,
    Xcode, Safari, TextEdit, Finder and System Preferences, which reads only
-   LaunchServices. */
+   LaunchServices, and the rule by which cu_owner_at_point counts a window
+   as an app's (keys_window_owner, keys_in_menu_bar). */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -380,6 +381,61 @@ static void check_tiers(void)
     }
 }
 
+/* cu_owner_at_point's rule (keys_window_owner) and its menu-bar test. */
+static void check_owner_rule(void)
+{
+    static const struct {
+        int64_t layer;
+        bool server;
+        const char *bundle;
+        bool in_bar;
+        keys_owner want;
+    } cases[] = {
+        { 24, true, NULL, true, OWNER_FRONTMOST },              /* the menu bar */
+        { 101, true, NULL, false, OWNER_FRONTMOST },            /* a menu the window server draws */
+        { -2147483626, true, NULL, false, OWNER_FINDER },       /* the desktop */
+        { 0, true, NULL, false, OWNER_UNKNOWN },
+        { 24, false, NULL, true, OWNER_UNKNOWN },               /* not an app, not the window server */
+        { -2147483626, false, NULL, false, OWNER_UNKNOWN },
+        { 25, false, "com.apple.systemuiserver", true, OWNER_FINDER },
+        { 19, false, "com.apple.dock", false, OWNER_FINDER },
+        { 0, false, "com.apple.notificationcenterui", false, OWNER_FINDER },
+        { 25, false, "com.example.Purser", true, OWNER_FINDER }, /* a menu extra */
+        { 25, false, "com.example.Hud", false, OWNER_APP },     /* status level, off the menu bar */
+        { 101, false, "com.apple.TextEdit", false, OWNER_APP }, /* the app's own menu */
+        { 0, false, "com.apple.TextEdit", false, OWNER_APP },
+        { 0, false, "", false, OWNER_APP },
+    };
+    static const keys_rect displays[] = { { 0, 0, 1440, 900 }, { 1440, -200, 1920, 1080 } };
+    static const struct {
+        keys_rect w;
+        bool want;
+    } bars[] = {
+        { { 1300, 0, 24, 22 }, true },
+        { { 1500, -200, 30, 22 }, true },      /* the second display's menu bar */
+        { { 1300, 0, 24, 23 }, false },        /* taller than the bar */
+        { { 1300, 1, 24, 22 }, false },
+        { { 600, 300, 200, 100 }, false },
+        { { 1430, 0, 24, 22 }, false },        /* across two displays */
+    };
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        keys_owner got = keys_window_owner(cases[i].layer, cases[i].server, cases[i].bundle, cases[i].in_bar);
+        checks++;
+        if (got != cases[i].want) {
+            failures++;
+            fprintf(stderr, "FAIL owner rule %lu: got %d, want %d\n", (unsigned long)i, (int)got, (int)cases[i].want);
+        }
+    }
+    for (i = 0; i < sizeof bars / sizeof *bars; i++) {
+        checks++;
+        if (keys_in_menu_bar(&bars[i].w, displays, 2, 22) != bars[i].want) {
+            failures++;
+            fprintf(stderr, "FAIL in menu bar %lu: want %d\n", (unsigned long)i, (int)bars[i].want);
+        }
+    }
+}
+
 static uint64_t want_uint(yyjson_val *want) { return yyjson_get_uint(yyjson_obj_get(want, "ok")); }
 
 static void check_parse_modifiers(yyjson_val *cases)
@@ -547,6 +603,7 @@ int main(int argc, char **argv)
     check_events();
     check_hide();
     check_tiers();
+    check_owner_rule();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);
