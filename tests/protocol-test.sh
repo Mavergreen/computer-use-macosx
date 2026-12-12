@@ -239,11 +239,11 @@ for sig in TERM HUP INT; do
   wait "$pid" || rc=$?
   exec 3>&-
   [ "$rc" -eq 0 ] || live_fail "SIG$sig: exit status $rc"
-  tail -n 1 "$tmp/err" | grep -q '^\["unhide_host",' || live_fail "SIG$sig: the last call is not unhide_host"
+  tail -n 1 "$tmp/err" | grep -q '^\["unhide_apps",' || live_fail "SIG$sig: the last call is not unhide_apps"
   "$tmp/runner" --check-stdout "$e" "$tmp/out" || live_fail "SIG$sig: replies differ"
 done
 
-# spec: 2026-12-09-idiomatic-engine Task 4 ruling R9: SIGTERM during a batch's pacing abandons the batch without a reply; after its last step the only backend call is unhide_host, and the exit is 0
+# spec: 2026-12-09-idiomatic-engine Task 4 ruling R9: SIGTERM during a batch's pacing abandons the batch without a reply; after its last step the only backend call is unhide_apps, and the exit is 0
 s="$proto/scenarios/batch-signal.json"
 start_live "$s"
 tries=0
@@ -263,8 +263,8 @@ steps=$(grep -c '^\["cursor_position",' "$tmp/err")
 last=$(grep -n '^\["cursor_position",' "$tmp/err" | tail -n 1 | cut -d: -f1)
 after=$(sed -n "$((last + 1)),\$p" "$tmp/err")
 case "$after" in
-  '["unhide_host",'*) [ $(printf '%s\n' "$after" | wc -l) -eq 1 ] || live_fail "batch SIGTERM: calls other than unhide_host after the signal" ;;
-  *) live_fail "batch SIGTERM: calls other than unhide_host after the signal" ;;
+  '["unhide_apps",'*) [ $(printf '%s\n' "$after" | wc -l) -eq 1 ] || live_fail "batch SIGTERM: calls other than unhide_apps after the signal" ;;
+  *) live_fail "batch SIGTERM: calls other than unhide_apps after the signal" ;;
 esac
 
 # spec: 2026-12-12-app-approvals Task 3 Step 2: SIGTERM while an approval is pending closes the panel, unhides the host, writes nothing more (not even the cancellation end of input writes) and exits 0
@@ -277,7 +277,7 @@ wait "$pid" || rc=$?
 exec 3>&-
 [ "$rc" -eq 0 ] || live_fail "approval SIGTERM: exit status $rc"
 [ "$(tail -n 2 "$tmp/err" | head -n 1 | cut -c1-15)" = '["panel_close",' ] || live_fail "approval SIGTERM: the panel was not closed"
-tail -n 1 "$tmp/err" | grep -q '^\["unhide_host",' || live_fail "approval SIGTERM: the last call is not unhide_host"
+tail -n 1 "$tmp/err" | grep -q '^\["unhide_apps",' || live_fail "approval SIGTERM: the last call is not unhide_apps"
 [ $(wc -l < "$tmp/out") -eq 3 ] || live_fail "approval SIGTERM: something was written after the signal"
 tail -n 1 "$tmp/out" | grep -q '"method":"elicitation/create"' || live_fail "approval SIGTERM: the last line is not the elicitation"
 s="$proto/scenarios/eof-unhide.json"
@@ -290,12 +290,12 @@ start_live "$s"
 wait_lines "$tmp/out" 2 || live_fail "idle: no screenshot reply"
 sleep 3
 kill -0 "$pid" 2>/dev/null || live_fail "idle: the engine exited before EOF"
-[ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: no unhide_host before EOF"
+[ $(grep -c '^\["unhide_apps",' "$tmp/err") -eq 1 ] || live_fail "idle: no unhide_apps before EOF"
 exec 3>&-
 rc=0
 wait "$pid" || rc=$?
 unset CU_MAVERICKS_UNHIDE_IDLE
 [ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
-[ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_host called again at EOF"
+[ $(grep -c '^\["unhide_apps",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_apps called again at EOF"
 "$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
 echo "PASS: live stdin loop: $live_count scenarios without idle, host or panel entries, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch, SIGTERM during an approval and idle unhide ($cc)"

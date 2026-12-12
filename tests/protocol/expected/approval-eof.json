@@ -6,8 +6,8 @@
 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":\"cu-elicit-1\",\"reason\":\"the session is ending\"}}"
 ],
 "calls": [
-["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
 ["resolve_app", {"name": "TextEdit"}],
@@ -15,7 +15,7 @@
 ["list_running_applications", {}],
 ["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 1}],
 ["panel_close", {}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}]
 ],
 "exit": 0
 }

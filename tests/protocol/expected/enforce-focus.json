@@ -24,8 +24,8 @@
 ["frontmost_bundle", {}],
 ["list_running_applications", {}],
 ["frontmost_bundle", {}],
-["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.Safari", "com.apple.Terminal", "com.example.Host"], "others": true}],
 ["owner_at_point", {"x": 10.0, "y": 10.0}],
 ["parse_modifiers", {"text": ""}],
 ["left_click", {"flags": 0, "x": 10.0, "y": 10.0}],
@@ -40,7 +40,7 @@
 ["host_display_name", {}],
 ["frontmost_bundle", {}],
 ["frontmost_bundle", {}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}]
 ],
 "exit": 0
 }

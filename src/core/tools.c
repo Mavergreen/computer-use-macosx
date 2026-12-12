@@ -351,31 +351,65 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
     return true;
 }
 
-bool host_hide(bool *appeared, cu_error *err)
+/* Whether a window of the list is one this hide takes off the screen: a
+   normal-level window of a host, or, with others, of any app not kept.
+   Without others the list holds only the hosts' windows. *host_shown: a
+   host's was among them. */
+static bool hide_takes_off(const cu_window *w, size_t n, const char *const *keep, size_t nkeep, bool others,
+                           bool *host_shown)
+{
+    size_t i, k;
+    bool any = false;
+    *host_shown = false;
+    for (i = 0; i < n; i++) {
+        bool kept = false;
+        if (w[i].layer != 0) continue;
+        if (!others || (w[i].bundle_id && is_host(w[i].bundle_id))) {
+            *host_shown = any = true;
+            continue;
+        }
+        if (!w[i].bundle_id || !*w[i].bundle_id) continue;
+        for (k = 0; k < nkeep && !kept; k++) kept = strcmp(w[i].bundle_id, keep[k]) == 0;
+        if (!kept) any = true;
+    }
+    return any;
+}
+
+bool apps_hide(bool *appeared, size_t *others, cu_error *err)
 {
     cu_window *wins;
-    size_t nhosts, n, i;
-    bool visible = false, hidden;
+    const char *const *keep;
+    const cu_tier *tiers;
+    size_t nhosts, nkeep, n, i, count = 0;
+    bool hide_others = !grants_off(), visible = false, host_shown = false;
     cu_error ignored;
     if (appeared) *appeared = false;
+    if (others) *others = 0;
     if (!still_going(err)) return false;
     if (!guarded_hosts(&nhosts, err)) return false;
-    if (!nhosts) return true;
-    if (cu_list_window_locations(g_session.hosts, nhosts, &wins, &n, &ignored)) {
-        for (i = 0; i < n; i++) {
-            if (wins[i].layer == 0) visible = true;
-            free(wins[i].bundle_id);
-            free(wins[i].owner_name);
-            free(wins[i].title);
+    nkeep = grants_list(&keep, &tiers);
+    /* With others, every window is asked for; without, only the hosts',
+       and with neither nothing on screen is to go. */
+    if (nhosts || hide_others) {
+        if (cu_list_window_locations(hide_others ? NULL : g_session.hosts, hide_others ? 0 : nhosts, &wins, &n,
+                                     &ignored)) {
+            visible = hide_takes_off(wins, n, keep, nkeep, hide_others, &host_shown);
+            for (i = 0; i < n; i++) {
+                free(wins[i].bundle_id);
+                free(wins[i].owner_name);
+                free(wins[i].title);
+            }
+            free(wins);
+        } else {
+            visible = true;   /* hiding twice is harmless */
+            host_shown = nhosts > 0;
         }
-        free(wins);
-    } else {
-        visible = true;   /* hiding twice is harmless */
     }
-    if (!still_going(err) || !cu_hide_host(&hidden, err)) return false;
-    if (hidden) g_session.we_hid = true;
-    if (visible) sys_sleep(0.15);   /* let the window server redraw without it */
-    if (appeared) *appeared = visible && hidden;
+    if (!still_going(err) || !cu_hide_apps(keep, nkeep, hide_others, &count, err)) return false;
+    if (count) g_session.we_hid = true;
+    if (visible) sys_sleep(0.15);   /* let the window server redraw without them */
+    if (appeared) *appeared = host_shown && count > 0;
+    if (others) *others = count > nhosts ? count - nhosts : 0;
     return still_going(err);
 }
 
@@ -383,7 +417,7 @@ bool app_guard_input(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
     if (!app_focus_blocked(kind, out, blocked, err)) return false;
     if (*blocked) return true;
-    return host_hide(NULL, err);
+    return apps_hide(NULL, NULL, err);
 }
 
 bool release_held_button(cu_error *err)
@@ -496,7 +530,7 @@ static bool keys_guard(const char *combo, size_t len, tool_out *out, bool *block
         *blocked = true;
         return true;
     }
-    return host_hide(NULL, err);
+    return apps_hide(NULL, NULL, err);
 }
 
 /* What type types: a string as it is. A list types its leading items that
@@ -873,7 +907,7 @@ static bool t_left_mouse_down(yyjson_val *args, tool_out *out, cu_error *err)
         out_error(out, "The left mouse button is already held. Call left_mouse_up to release it first.");
         return true;
     }
-    if (!host_hide(NULL, err)) return false;
+    if (!apps_hide(NULL, NULL, err)) return false;
     if (!cu_cursor_position(&p, err)) return false;
     if (!app_point_blocked("Pressing the mouse button", p.x, p.y, out, &blocked, err)) return false;
     if (blocked) return true;

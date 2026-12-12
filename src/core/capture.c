@@ -53,16 +53,17 @@ static bool save(const char *what, const char *base64, tool_out *out, cu_error *
     return true;
 }
 
-/* Notes first (the monitor, the host just hidden, where the image was
-   saved), then the image. */
+/* Notes first (the monitor, the host just hidden, the other apps hidden,
+   where the image was saved), then the image. */
 bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
 {
     yyjson_val *save_arg = arg_get(args, "save_to_disk");
     bool had_shot = g_session.has_shot, appeared, ok = false;
+    size_t others;
     cu_shot shot;
     text note = { NULL, 0, 0 };
     char *name = NULL;
-    if (!host_hide(&appeared, err)) return false;
+    if (!apps_hide(&appeared, &others, err)) return false;
     if (!cu_screenshot(g_session.has_display ? &g_session.display : NULL, SHOT_QUALITY, MAX_DIM, &shot, err))
         return false;
     g_session.has_shot = true;
@@ -83,6 +84,14 @@ bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
         text_putf(&hidden, "\"%s\" was open and got hidden before this screenshot (it hosts this client "
                            "session and is not in the session allowlist). It stays hidden while actions "
                            "run and reappears when automation pauses.", name);
+        out_text_n(out, hidden.s, hidden.n);
+        free(hidden.s);
+    }
+    if (others == 1) {
+        out_text(out, "1 other app not granted for this session is hidden.");
+    } else if (others) {
+        text hidden = { NULL, 0, 0 };
+        text_putf(&hidden, "%lu other apps not granted for this session are hidden.", (unsigned long)others);
         out_text_n(out, hidden.s, hidden.n);
         free(hidden.s);
     }
@@ -147,7 +156,7 @@ bool t_zoom(yyjson_val *args, tool_out *out, cu_error *err)
         cu_error_set(err, "region is too far off screen");
         return false;
     }
-    if (!host_hide(NULL, err)) return false;
+    if (!apps_hide(NULL, NULL, err)) return false;
     if (!cu_zoom_region(f->display_id, x0, y0, x1 - x0, y1 - y0, &image, err)) return false;
     ok = !(save_arg && value_truthy(save_arg)) || save("Zoom image", image.base64, out, err);
     if (ok) out_image(out, image.base64);

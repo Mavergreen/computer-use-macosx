@@ -9,19 +9,19 @@
 "calls": [
 ["frontmost_bundle", {}],
 ["list_running_applications", {}],
-["list_window_locations", {"bundle_ids": ["com.apple.Terminal", "dev.mavergreen.iterm2.app"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["sleep", {"seconds": 0.15}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
-["list_window_locations", {"bundle_ids": ["com.apple.Terminal", "dev.mavergreen.iterm2.app"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["sleep", {"seconds": 0.15}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
 ["host_display_name", {}],
 ["list_running_applications", {}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}]
 ],
 "exit": 0,
 "recorded": {

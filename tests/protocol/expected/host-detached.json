@@ -5,15 +5,17 @@
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"},{\"text\":\"No host app was found (no client is attached to tmux session claudes), so nothing is hidden or guarded.\",\"type\":\"text\"}],\"isError\":false}}"
 ],
 "calls": [
-["list_window_locations", {"bundle_ids": ["dev.mavergreen.iterm2.app"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["sleep", {"seconds": 0.15}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
 ["idle", {"seconds": 31}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}]
 ],
 "exit": 0,
 "recorded": {

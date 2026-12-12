@@ -584,13 +584,13 @@ static void idle_fire(void)
     if (!(sys_now() - g_session.last_activity > g_session.idle_unhide)) return;
     g_session.idle_pending = false;
     if (!g_session.we_hid) {
-        sys_log("idle for %gs: the host is not hidden", g_session.idle_unhide);
-    } else if (cu_unhide_host(&err)) {
-        sys_log("idle for %gs: unhid the host", g_session.idle_unhide);
+        sys_log("idle for %gs: nothing is hidden", g_session.idle_unhide);
+    } else if (cu_unhide_apps(&err)) {
+        sys_log("idle for %gs: unhid the hidden apps", g_session.idle_unhide);
         g_session.we_hid = false;
     } else {
         /* Left for shutdown to try again. */
-        sys_log("idle for %gs: unhiding the host failed: %s", g_session.idle_unhide, err.text);
+        sys_log("idle for %gs: unhiding the hidden apps failed: %s", g_session.idle_unhide, err.text);
     }
 }
 
@@ -605,6 +605,6 @@ void core_shutdown(void)
     cu_error err;
     approval_withdraw();
     if (!g_session.we_hid) return;
-    if (!cu_unhide_host(&err)) sys_log("unhide at exit failed: %s", err.text);
+    if (!cu_unhide_apps(&err)) sys_log("unhide at exit failed: %s", err.text);
     g_session.we_hid = false;
 }

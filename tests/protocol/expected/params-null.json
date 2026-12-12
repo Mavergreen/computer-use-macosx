@@ -6,11 +6,11 @@
 "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}"
 ],
 "calls": [
-["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
 ["list_displays", {}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}]
 ],
 "exit": 0,
 "recorded": {

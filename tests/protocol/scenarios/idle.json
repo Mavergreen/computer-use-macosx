@@ -5,6 +5,9 @@
 "canned": {
  "hide_host": [{"hidden": true, "bundleId": "com.example.Host"}, {"hidden": true, "bundleId": "com.example.Host"}, {"hidden": false, "reason": "com.example.Host not running"}]
 },
+"engine_canned": {
+ "hide_apps": [{"count": 1}, {"count": 1}, {"count": 0}]
+},
 "input": [
  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",

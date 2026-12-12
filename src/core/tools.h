@@ -28,7 +28,7 @@ typedef struct {
 typedef struct {
     double idle_unhide;         /* seconds without a request before the host reappears */
     double last_activity;       /* sys_now() at the last tools/call */
-    bool we_hid;                /* the core hid the host and has not unhidden it */
+    bool we_hid;                /* the core hid apps and has not unhidden them */
     bool idle_pending;          /* a tools/call came, and the idle check has not run since */
     bool mouse_held;            /* left_mouse_down left the button down */
     bool has_display;           /* switch_display chose a display */
@@ -114,9 +114,11 @@ bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *er
    to an app not granted for the pointer. action names the input for the
    message ("Click"). */
 bool app_point_blocked(const char *action, double x, double y, tool_out *out, bool *blocked, cu_error *err);
-/* Hides the hosts. *appeared, if wanted: one was on screen and this call
-   hid it. */
-bool host_hide(bool *appeared, cu_error *err);
+/* Hides the hosts and, unless approvals are off, every app not granted
+   (cu_hide_apps). *appeared, if wanted: a host was on screen and this
+   call hid it. *others, if wanted: how many apps other than the hosts are
+   hidden now. */
+bool apps_hide(bool *appeared, size_t *others, cu_error *err);
 /* The hosts' names for people, or their bundle ids; malloc'd. */
 bool host_name(char **name, cu_error *err);
 /* The focus check, then the hide: what every input tool does first. */

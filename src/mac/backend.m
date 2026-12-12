@@ -265,7 +265,7 @@ static host_found g_hosts;      /* sticky: see host_merge */
 static bool g_hosts_fixed;      /* CU_MAVERICKS_HOST named them */
 static bool g_hosts_logged;     /* the start-up line is written */
 static char *g_hosts_why;       /* the last incomplete walk's reason, logged */
-static char **g_hidden;         /* the apps cu_hide_host hid, by bundle id */
+static char **g_hidden;         /* the apps cu_hide_apps hid, by bundle id */
 static size_t g_nhidden;
 
 /* The hosts' bundle ids joined with ", ", for the log; malloc'd. */
@@ -1427,13 +1427,28 @@ OUT_OF_LINE static id running_with_bundle(const char *bundle_id)
 #ifdef CU_BACKEND_RECORD_EVENTS
 /* tests/backend/logic_test.c builds the backend with this defined, and
    stands in for the running apps: whether one with this bundle id runs and
-   is hidden, and hiding or showing it. */
+   is hidden, hiding or showing it, and the i-th app with a window on
+   screen. */
 bool backend_fake_app(const char *bundle_id, bool *is_hidden);
 bool backend_fake_hide(const char *bundle_id, bool hide);
+bool backend_fake_shown(size_t i, const char **bundle_id);
 void backend_find_hosts(void);
-static bool host_app(const char *bundle_id, bool *is_hidden) { return backend_fake_app(bundle_id, is_hidden); }
-static bool host_hide(const char *bundle_id) { return backend_fake_hide(bundle_id, true); }
-static bool host_unhide(const char *bundle_id) { return backend_fake_hide(bundle_id, false); }
+static bool app_running(const char *bundle_id, bool *is_hidden) { return backend_fake_app(bundle_id, is_hidden); }
+static bool app_hide(const char *bundle_id) { return backend_fake_hide(bundle_id, true); }
+static bool app_unhide(const char *bundle_id) { return backend_fake_hide(bundle_id, false); }
+static char **shown_apps(size_t *n)
+{
+    char **out = xmalloc(0);
+    const char *b;
+    size_t i;
+    *n = 0;
+    for (i = 0; backend_fake_shown(i, &b); i++) {
+        out = realloc(out, (*n + 1) * sizeof *out);
+        if (!out) abort();
+        out[(*n)++] = xstrdup(b);
+    }
+    return out;
+}
 /* The hosts as cu_backend_init finds them, without its NSApplication. */
 void backend_find_hosts(void) { hosts_find(); }
 #else
@@ -1463,9 +1478,10 @@ OUT_OF_LINE static bool unhide_app(id a)
 
 /* The running app with this bundle id: whether there is one and it is
    hidden, and hiding or showing it; false when none runs. */
-static bool host_app(const char *bundle_id, bool *is_hidden) { return app_state(running_with_bundle(bundle_id), is_hidden); }
-static bool host_hide(const char *bundle_id) { return hide_app(running_with_bundle(bundle_id)); }
-static bool host_unhide(const char *bundle_id) { return unhide_app(running_with_bundle(bundle_id)); }
+static bool app_running(const char *bundle_id, bool *is_hidden) { return app_state(running_with_bundle(bundle_id), is_hidden); }
+static bool app_hide(const char *bundle_id) { return hide_app(running_with_bundle(bundle_id)); }
+static bool app_unhide(const char *bundle_id) { return unhide_app(running_with_bundle(bundle_id)); }
+static char **shown_apps(size_t *n);
 #endif
 
 /* a's name for people, "" when it has none or is not a running
@@ -1491,44 +1507,74 @@ static bool was_hidden(const char *bundle_id)
     return false;
 }
 
-/* Hides every running host. Only an app it hid itself is recorded, for
-   cu_unhide_host to show again: one the user had hidden already stays
-   theirs, and stays hidden after the idle unhide and at exit. *hidden says
-   whether any host is hidden now, by either. */
-bool cu_hide_host(bool *hidden, cu_error *err)
+static bool named_in(const char *bundle_id, const char *const *list, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++)
+        if (list[i] && strcmp(list[i], bundle_id) == 0) return true;
+    return false;
+}
+
+static bool is_host(const char *bundle_id)
+{
+    return named_in(bundle_id, (const char *const *)g_hosts.bundles, g_hosts.n);
+}
+
+/* Hides one app. Only an app it hid itself is recorded, for cu_unhide_apps
+   to show again: one the user had hidden already stays theirs, and stays
+   hidden after the idle unhide and at exit. One the engine hid before and
+   the user showed again is hidden again, and is still the engine's. */
+static void hide_one(const char *b)
+{
+    bool already = false;
+    if (!app_running(b, &already)) return;
+    if (was_hidden(b)) {
+        app_hide(b);
+        return;
+    }
+    if (already || !app_hide(b)) return;
+    g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
+    if (!g_hidden) abort();
+    g_hidden[g_nhidden++] = xstrdup(b);
+}
+
+/* The hosts first, whether or not keep names them, then, with others,
+   every app showing a window that keep does not name (shown_apps leaves
+   this process out). An app the user hid shows no window, so it is never
+   among them. */
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err)
 {
     @autoreleasepool {
-        size_t i;
+        size_t i, n = 0;
+        char **shown;
         (void)err;
-        *hidden = false;
-        if (!g_hosts.n) return true;
+        *count = 0;
+        if (!g_hosts.n && !others) return true;
         pump(0.05);
-        for (i = 0; i < g_hosts.n; i++) {
-            const char *b = g_hosts.bundles[i];
-            bool already = false;
-            if (!host_app(b, &already)) continue;
-            if (was_hidden(b)) {
-                /* Hidden by the engine before: hidden again, and still its own to show. */
-                if (host_hide(b)) *hidden = true;
-                continue;
-            }
-            if (already) {
-                *hidden = true;
-                continue;
-            }
-            if (!host_hide(b)) continue;
-            *hidden = true;
-            g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
-            if (!g_hidden) abort();
-            g_hidden[g_nhidden++] = xstrdup(b);
+        for (i = 0; i < g_hosts.n; i++) hide_one(g_hosts.bundles[i]);
+        *count = g_hosts.n;
+        if (!others) return true;
+        shown = shown_apps(&n);
+        for (i = 0; i < n; i++) {
+            if (!named_in(shown[i], keep, nkeep) && !is_host(shown[i])) hide_one(shown[i]);
+            free(shown[i]);
+        }
+        free(shown);
+        /* The others the engine hid that are hidden now: not one that has
+           quit, or that the user showed again without a window. */
+        for (i = 0; i < g_nhidden; i++) {
+            bool hidden = false;
+            if (is_host(g_hidden[i])) continue;
+            if (app_running(g_hidden[i], &hidden) && hidden) (*count)++;
         }
         return true;
     }
 }
 
-/* Every app cu_hide_host hid, host or not by now: a tmux client that has
-   detached since still has its terminal hidden. */
-bool cu_unhide_host(cu_error *err)
+/* Every app cu_hide_apps hid, host or not by now: a tmux client that has
+   detached since still has its terminal hidden, and an app granted since
+   is shown too. */
+bool cu_unhide_apps(cu_error *err)
 {
     @autoreleasepool {
         size_t i;
@@ -1536,7 +1582,7 @@ bool cu_unhide_host(cu_error *err)
         if (!g_nhidden) return true;
         pump(0.05);
         for (i = 0; i < g_nhidden; i++) {
-            host_unhide(g_hidden[i]);
+            app_unhide(g_hidden[i]);
             free(g_hidden[i]);
         }
         free(g_hidden);
@@ -1685,6 +1731,46 @@ keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owne
     if (layer == kCGStatusWindowLevel && in_menu_bar) return OWNER_FINDER;
     return OWNER_APP;
 }
+
+#ifndef CU_BACKEND_RECORD_EVENTS
+/* The bundle ids of the apps with a visible window on screen below the
+   menu bar's level (normal, floating, modal and utility windows: not the
+   menu bar, status items or the desktop), each once, malloc'd. Left out:
+   this process, whose panel is never hidden; the system's furniture; and
+   an app without a bundle id, which cannot be named to hide. */
+static char **shown_apps(size_t *n)
+{
+    CFArrayRef raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly |
+                                                    kCGWindowListExcludeDesktopElements,
+                                                kCGNullWindowID);
+    CFIndex i, total = raw ? CFArrayGetCount(raw) : 0;
+    char **out = xmalloc((size_t)total * sizeof *out);
+    pid_t self = getpid();
+    size_t k;
+    *n = 0;
+    for (i = 0; i < total; i++) {
+        CFTypeRef w = CFArrayGetValueAtIndex(raw, i);
+        int64_t layer = whole(info_num(w, kCGWindowLayer, 0));
+        pid_t pid = (pid_t)info_num(w, kCGWindowOwnerPID, 0);
+        char *b;
+        bool furniture = false, dup = false;
+        if (pid == self || layer < kCGNormalWindowLevel || layer >= kCGMainMenuWindowLevel) continue;
+        if (info_num(w, kCGWindowAlpha, 1.0) <= 0.01) continue;
+        b = bundle_of_pid(pid);
+        if (!b || !*b) {
+            free(b);
+            continue;
+        }
+        for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
+            if (strcmp(b, FURNITURE[k]) == 0) furniture = true;
+        for (k = 0; k < *n && !dup; k++) dup = strcmp(out[k], b) == 0;
+        if (furniture || dup) free(b);
+        else out[(*n)++] = b;
+    }
+    if (raw) CFRelease(raw);
+    return out;
+}
+#endif
 
 bool keys_in_menu_bar(const keys_rect *w, const keys_rect *d, size_t n, double thickness)
 {

@@ -1,0 +1,16 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.TextEdit", "CU_MAVERICKS_UNHIDE_IDLE": "5"},
+"listdir": {},
+"canned": {
+ "list_window_locations": [[{"bundleId": "com.example.Host", "ownerName": "Host", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 40, "layer": 0}, {"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 41, "layer": 0}, {"bundleId": "com.apple.Preview", "ownerName": "Preview", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}, {"bundleId": "com.apple.mail", "ownerName": "Mail", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 43, "layer": 0}]],
+ "hide_apps": [{"count": 3}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ {"idle": 6}
+]
+}

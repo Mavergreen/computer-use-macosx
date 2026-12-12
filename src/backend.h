@@ -121,11 +121,18 @@ bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *
 
 /* app: a display name or a bundle id. */
 bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err);
-/* The host calls act on every host cu_hosts last returned.
-   hidden: whether any host is now hidden. */
-bool cu_hide_host(bool *hidden, cu_error *err);
-/* Unhides every app cu_hide_host hid, whether or not it is still a host. */
-bool cu_unhide_host(cu_error *err);
+/* Hides the hosts (every host cu_hosts last returned, even one in keep),
+   and when others is true every app with an on-screen window (regular or
+   LSUIElement) that is not in keep and is not this process. Never hides,
+   or later unhides, an app the user had hidden; one the engine hid and the
+   user showed again is hidden again. *count: how many apps are hidden now,
+   the hosts each counted (hidden by either, or not running) and then every
+   other app the engine has hidden, so that *count less the number of hosts
+   is the other apps hidden. */
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err);
+/* Unhides every app the engine hid, whether or not it is still a host or
+   still ungranted. */
+bool cu_unhide_apps(cu_error *err);
 /* The hosts' names for people, joined ("Terminal", "Terminal and iTerm2",
    "A, B and C"), or "" when none has one. */
 bool cu_host_display_name(char **name, cu_error *err);

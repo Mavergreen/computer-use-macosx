@@ -474,7 +474,7 @@ judge() {
     echo "the engine logged: $(grep -F -e 'No host app was found' -e 'not permitted' "$log" | head -n 1)"
   fi
   [ "$(field hidden_after_shot1 "$r")" = yes ] || echo "the first screenshot did not hide the terminal ($(field hidden_after_shot1 "$r"))"
-  grep -F "idle for ${idle}s: unhid the host" "$log" >/dev/null 2>&1 || echo "the engine logged no idle unhide between the screenshots"
+  grep -F "idle for ${idle}s: unhid the hidden apps" "$log" >/dev/null 2>&1 || echo "the engine logged no idle unhide between the screenshots"
   [ "$(field hidden_after_idle "$r")" = no ] || echo "the terminal did not reappear after the idle unhide ($(field hidden_after_idle "$r"))"
   name="$(field name "$r")"
   case "$(field guard "$r")" in

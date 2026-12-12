@@ -218,6 +218,23 @@ re-expected it. The departures are:
   instead. `engine_canned` also scripts `owner_at_point` beside the
   `host_window_at_point` Python takes, and the lookups `open_application`
   makes (`client-text`, `simple-tools`, `unicode`).
+- Before a screenshot, a zoom or an input action the engine hides the
+  hosts and, unless approvals are off, every app not granted for the
+  session (the spec's "Screenshots"), and shows them again when idle or at
+  exit: `hide_apps` and `unhide_apps` (`cu_hide_apps` and
+  `cu_unhide_apps`) replace Python's `hide_host` and `unhide_host`. With
+  others to hide, `list_window_locations` asks for every window, not only
+  the hosts', and the hide and the window list run where there is no host
+  too; with approvals off and no host, `hide_apps` still runs, with
+  `"others": false` (`approvals-off`). A screenshot adds `N other apps not
+  granted for this session are hidden.` (`1 other app ... is hidden.`)
+  when the count exceeds the hosts (`hide-others`, `hide-rehide`). The
+  earlier scenarios' replies are unchanged; only their calls differ, with
+  Python's recording under `recorded`. Where Python's canned `hide_host`
+  or `unhide_host` results matter, `engine_canned` gives the same results
+  as `hide_apps` (`{"count": 1}` for one host hidden, `{"count": 0}` for
+  none) or `unhide_apps` (`framing`, `host-guard`, `idle`,
+  `idle-unhide-fails`, `simple-host`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
@@ -228,7 +245,7 @@ them, so `coords`' display at origin 0.5 became 0.
 
 ## Engine-only scenarios
 
-A scenario with `"engine_only": true` (the `approval-*`, `approvals-off` and `enforce-*` scenarios) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+A scenario with `"engine_only": true` (the `approval-*`, `approvals-off`, `enforce-*` and `hide-*` scenarios) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
 
 A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 
@@ -263,7 +280,7 @@ above.
 | JPEG bytes | `tools-basic`, `host-guard`, `displays`, `batch`, `coords`, `batch-edges`, `framing` | The fake returns placeholder base64 (`SU1H`, `Wk9PTQ==`). On a real desktop, images are compared by dimensions and similarity, not bytes. |
 | Process name and Dock identity | `handshake` | Not observable through the protocol. Python runs as `Python` with a prohibited activation policy; the native engine has its own name. |
 | Timing jitter | `idle`, `idle-env`, `eof-unhide`, `host-guard`, `batch`, `simple-host`, `idle-unhide-fails`, `batch-edges`, `framing`, `batch-signal` | Recordings use a virtual clock, so sleeps (0.15 s recomposite, 0.2 s batch pacing) and idle unhides land exactly. Python checked the idle threshold once a second without input, so its unhide came up to a second after it; the engine's loop wakes at the threshold itself. |
-| A stop signal during a request | `batch-signal` (live only) | Python's handler unhid the host and exited at once, even inside a batch. The engine's handler only records the signal (`sys_stopping` in `src/sys.h`). A sleep it interrupts (the recomposite pause, the batch pacing) returns early, and the request in hand is abandoned without a reply: the core checks before each tool, each batch step and each backend call of the host guard and the hide, and after their sleeps. After the signal the only backend call is `unhide_host`, from `core_shutdown`, and the exit is 0, as in Python. A backend call already under way when the signal arrives finishes first. |
+| A stop signal during a request | `batch-signal` (live only) | Python's handler unhid the host and exited at once, even inside a batch. The engine's handler only records the signal (`sys_stopping` in `src/sys.h`). A sleep it interrupts (the recomposite pause, the batch pacing) returns early, and the request in hand is abandoned without a reply: the core checks before each tool, each batch step and each backend call of the host guard and the hide, and after their sleeps. After the signal the only backend call is `unhide_apps`, from `core_shutdown`, and the exit is 0, as in Python. A backend call already under way when the signal arrives finishes first. |
 | `/tmp/cu-mavericks-XXXXXX.jpg` names | `tools-basic` | The fake returns `/tmp/cu-mavericks-FAKE.jpg`. Real names have random characters from mkstemps' alphabet, which differs from Python's `tempfile`. |
 | Log file free-form lines (`started`, `parse error`, `tool error`, `fatal`, tracebacks, and the engine's own `client NAME VERSION capabilities JSON`, which `protocol-test.sh` checks in a live run) | `client-capabilities`, `handshake`, `malformed`, `unicode`, `simple-tools`, `simple-host`, `batch-edges`, `idle-unhide-fails`, `float-bytes`, `method-nonascii`, `nonobject`, `params-null`, `tools-list-nonascii-app`, `tools-list-rawbyte-app` | The log file is not recorded. The protocol effects of logging are recorded, though: Python's `log()` calls `str()` on its arguments, so a non-ASCII unknown tool name killed the process (`unicode`). The engine fixes that (see the defects below). |
 | The host set | `host-set`, `host-none`, `host-detached` | The fake backend answers `cu_hosts` with the scenario's `host_bundles` (or its `host_bundle` as a set of one) and `host_reason`, and logs no call for it. An empty set without a reason is one the core says nothing about: that is how the recordings with `"host_bundle": null` replay, since Python had no notice. A `{"host_bundles": [...], "host_reason": "..."}` input entry changes the set from there on, so such a scenario is replayed but not run live. |
@@ -319,12 +336,12 @@ backend, on a pipe (`runner-live --live`):
   replies and backend calls must match the recording, leaving out the
   recording's virtual sleeps.
 - `eof-unhide`'s screenshot, then SIGTERM, SIGHUP or SIGINT: exit 0, and the
-  last backend call is `unhide_host`.
+  last backend call is `unhide_apps`.
 - `batch-signal`'s batch of 20 `cursor_position` steps, with SIGTERM once two
   have run, during the pacing: exit 0, fewer than 20 steps, no reply to the
-  batch, and the only backend call after the last step is `unhide_host`.
+  batch, and the only backend call after the last step is `unhide_apps`.
 - `eof-unhide`'s screenshot with `CU_MAVERICKS_UNHIDE_IDLE=1` and stdin held
-  open for 3 s: `unhide_host` is called once, before EOF.
+  open for 3 s: `unhide_apps` is called once, before EOF.
 
 The Mac binary runs the same core and line splitter (`src/loop_shared.c`)
 under `loop_gcd_run` (`src/mac/loop_gcd.m`): GCD sources on the main queue,

@@ -11,6 +11,7 @@
  "cursor_position": [{"x": 10, "y": 10}, {"x": 10, "y": 10}]
 },
 "engine_canned": {
+ "hide_apps": [{"count": 1}, {"count": 1}, {"count": 1}, {"count": 0}],
  "owner_at_point": ["com.example.Host", "com.example.Host", "com.example.Host", "com.apple.finder", "com.example.Host", "com.apple.finder", "com.example.Host", "com.example.Host"]
 },
 "input": [

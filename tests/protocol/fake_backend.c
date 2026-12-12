@@ -11,7 +11,10 @@
    last text written, and wait and hold_key advance the virtual clock.
    resolve_app's default, null, is a rule rather than a result: see
    conv_matches. panel_open keeps its done for fake_panel_answer, and
-   panel_close is logged only while a panel is open.
+   panel_close is logged only while a panel is open. hide_apps's count,
+   when its result leaves it out, is the number of hosts, as when only
+   they are hidden. hide_host and unhide_host are Python's calls, which
+   hide_apps and unhide_apps replaced: still canned for its recordings.
 
    The clock half of sys.h is fake_clock.c. */
 
@@ -183,6 +186,24 @@ static bool conv_hide(yyjson_val *v, bool *hidden, cu_error *err)
     static const char *const keys[] = { "hidden", "bundleId", "reason", NULL };
     return only_keys(v, keys, "the result", err) && get_bool(v, "hidden", hidden, "the result", err) &&
            opt_str(v, "bundleId", "the result", err) && opt_str(v, "reason", "the result", err);
+}
+
+/* {"count": N}, or {} for the number of hosts. */
+static bool conv_hide_apps(yyjson_val *v, size_t nhosts, size_t *count, cu_error *err)
+{
+    static const char *const keys[] = { "count", NULL };
+    yyjson_val *c = yyjson_obj_get(v, "count");
+    if (!yyjson_is_obj(v)) {
+        cu_error_set(err, "the result must be an object");
+        return false;
+    }
+    if (!only_keys(v, keys, "the result", err)) return false;
+    if (c && !yyjson_is_uint(c)) {
+        cu_error_set(err, "the result's count must be a whole number, at least 0");
+        return false;
+    }
+    *count = c ? (size_t)yyjson_get_uint(c) : nhosts;
+    return true;
 }
 
 static bool conv_string(yyjson_val *v, char **out, cu_error *err)
@@ -470,6 +491,8 @@ static bool check(const char *name, yyjson_val *v, cu_error *err)
         }
     if (strcmp(name, "unhide_host") == 0) return conv_unhide(v, err);
     if (strcmp(name, "hide_host") == 0) return conv_hide(v, &b, err);
+    if (strcmp(name, "unhide_apps") == 0) return conv_void(v, err);
+    if (strcmp(name, "hide_apps") == 0) return conv_hide_apps(v, 0, &n, err);
     /* Python's call, which cu_owner_at_point replaced: still canned for its
        recordings. */
     if (strcmp(name, "host_window_at_point") == 0) return conv_bool(v, &b, err);
@@ -925,25 +948,21 @@ bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *
     return take("open_application", p, &v, &canned, err) && conv_launch(v, out, err);
 }
 
-static yyjson_mut_val *bundle_none(void)
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err)
 {
-    yyjson_mut_val *p = params();
-    p_null(p, "bundle_id");
-    return p;
-}
-
-bool cu_hide_host(bool *hidden, cu_error *err)
-{
+    yyjson_mut_val *p = params(), *ids = yyjson_mut_arr(g_doc);
     yyjson_val *v;
     bool canned;
-    return take("hide_host", bundle_none(), &v, &canned, err) && conv_hide(v, hidden, err);
+    size_t i;
+    for (i = 0; i < nkeep; i++) yyjson_mut_arr_add_strcpy(g_doc, ids, keep[i]);
+    yyjson_mut_obj_add_val(g_doc, p, "keep", ids);
+    yyjson_mut_obj_add_bool(g_doc, p, "others", others);
+    return take("hide_apps", p, &v, &canned, err) && conv_hide_apps(v, g_nhosts, count, err);
 }
 
-bool cu_unhide_host(cu_error *err)
+bool cu_unhide_apps(cu_error *err)
 {
-    yyjson_val *v;
-    bool canned;
-    return take("unhide_host", bundle_none(), &v, &canned, err) && conv_unhide(v, err);
+    return call_void("unhide_apps", params(), err);
 }
 
 bool cu_host_display_name(char **name, cu_error *err)

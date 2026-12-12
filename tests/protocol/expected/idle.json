@@ -8,6 +8,40 @@
 ],
 "calls": [
 ["idle", {"seconds": 31}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["idle", {"seconds": 29}],
+["idle", {"seconds": 1}],
+["idle", {"seconds": 1}],
+["unhide_apps", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["wait", {"ms": 50000}],
+["idle", {"seconds": 29}],
+["idle", {"seconds": 1}],
+["idle", {"seconds": 1}],
+["unhide_apps", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": [], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["idle", {"seconds": 31}]
+],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"Waited 50s.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}"
+],
+"calls": [
+["idle", {"seconds": 31}],
 ["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
 ["hide_host", {"bundle_id": null}],
 ["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
@@ -32,4 +66,5 @@
 ["idle", {"seconds": 31}]
 ],
 "exit": 0
+}
 }

@@ -8,12 +8,12 @@
 ["resolve_app", {"name": "com.apple.finder"}],
 ["app_tier", {"bundle_id": "com.apple.finder"}],
 ["frontmost_bundle", {}],
-["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
-["hide_host", {"bundle_id": null}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.finder"], "others": true}],
 ["type_text", {"per_char_delay": 0.0, "text": "a"}],
 ["idle", {"seconds": 31}],
-["unhide_host", {"bundle_id": null}],
-["unhide_host", {"bundle_id": null}]
+["unhide_apps", {}],
+["unhide_apps", {}]
 ],
 "exit": 0,
 "recorded": {

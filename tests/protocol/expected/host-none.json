@@ -10,8 +10,12 @@
 ["app_tier", {"bundle_id": "com.apple.TextEdit"}],
 ["resolve_app", {"name": "TextEdit"}],
 ["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit"], "others": true}],
 ["key", {"combo": "a", "repeat": 1}],
 ["frontmost_bundle", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit"], "others": true}],
 ["key", {"combo": "b", "repeat": 1}]
 ],
 "exit": 0,
