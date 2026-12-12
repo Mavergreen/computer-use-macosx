@@ -30,4 +30,3 @@ command = "/usr/local/mavergreen/computer-use-macosx/bin/computer-use-macosx"
 
 - All apps are permitted
 - Screenshots aren't filtered
-- Terminals aren't reliably hidden
