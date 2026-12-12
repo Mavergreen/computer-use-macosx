@@ -1,0 +1,19 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{}}"
+],
+"calls": [],
+"exit": 0,
+"recorded": {
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"method not found: None\",\"code\":-32601}}",
+"{\"jsonrpc\":\"2.0\",\"id\":\"cu-elicit-1\",\"error\":{\"message\":\"method not found: None\",\"code\":-32601}}",
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"error\":{\"message\":\"method not found: notifications/cancelled\",\"code\":-32601}}",
+"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{}}"
+],
+"calls": [],
+"exit": 0
+}
+}

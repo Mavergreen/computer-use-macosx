@@ -176,6 +176,14 @@ re-expected it. The departures are:
   `simple-tools`, `tools-basic`, `unicode`, which now set
   `CU_MAVERICKS_APPS`, and `tools-basic` `CU_MAVERICKS_GRANTS`, so that
   nothing is asked).
+- A response from the client (a message with an `id`, a `result` or an
+  `error`, and no `method`) gets no reply: it answers the engine's
+  elicitation, or is ignored. Python answered it with -32601
+  `method not found: None` (`stray-responses`).
+- `notifications/cancelled` gets no reply, even when it carries an `id`; for
+  a pending `request_access` it withdraws the approval. Python answered one
+  with an `id` with -32601 `method not found: notifications/cancelled`
+  (`stray-responses`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load

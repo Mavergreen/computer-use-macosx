@@ -267,9 +267,8 @@ case "$after" in
   *) live_fail "batch SIGTERM: calls other than unhide_host after the signal" ;;
 esac
 
-# spec: 2026-12-12-app-approvals Task 3 Step 2: SIGTERM while an approval is pending closes the panel, unhides the host, answers nothing more and exits 0
+# spec: 2026-12-12-app-approvals Task 3 Step 2: SIGTERM while an approval is pending closes the panel, unhides the host, writes nothing more (not even the cancellation end of input writes) and exits 0
 s="$proto/scenarios/approval-eof.json"
-e="$proto/expected/approval-eof.json"
 start_live "$s"
 wait_lines "$tmp/out" 3 || live_fail "approval SIGTERM: no elicitation request"
 kill -TERM "$pid"
@@ -279,8 +278,8 @@ exec 3>&-
 [ "$rc" -eq 0 ] || live_fail "approval SIGTERM: exit status $rc"
 [ "$(tail -n 2 "$tmp/err" | head -n 1 | cut -c1-15)" = '["panel_close",' ] || live_fail "approval SIGTERM: the panel was not closed"
 tail -n 1 "$tmp/err" | grep -q '^\["unhide_host",' || live_fail "approval SIGTERM: the last call is not unhide_host"
-[ $(wc -l < "$tmp/out") -eq 3 ] || live_fail "approval SIGTERM: the pending call was answered"
-"$tmp/runner" --check-stdout "$e" "$tmp/out" || live_fail "approval SIGTERM: replies differ"
+[ $(wc -l < "$tmp/out") -eq 3 ] || live_fail "approval SIGTERM: something was written after the signal"
+tail -n 1 "$tmp/out" | grep -q '"method":"elicitation/create"' || live_fail "approval SIGTERM: the last line is not the elicitation"
 s="$proto/scenarios/eof-unhide.json"
 e="$proto/expected/eof-unhide.json"
 

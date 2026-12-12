@@ -48,8 +48,8 @@ void approval_cancelled(yyjson_val *params);
 double approval_deadline(void);
 /* Past the deadline, denies the pending apps for this call and answers. */
 void approval_fire(void);
-/* The session is ending: withdraws the panel, without a reply or a
-   notification. */
+/* The session is ending: withdraws both askers (the elicitation's
+   cancellation is written unless a stop signal came), without a reply. */
 void approval_withdraw(void);
 
 /* What core.c provides for it. */

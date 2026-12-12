@@ -134,12 +134,16 @@ static void deny_pending(const char *reason, bool lasting)
 }
 
 /* The answers, napps then nflags: each allowed one granted, and each other
-   one denied with the reason, an app for the session. */
-static void apply(const bool *allow, const char *reason)
+   one denied with the reason, an app for the session. An item the answer
+   left out (left_out may be NULL: none) was not answered, so it is denied
+   for this call alone. */
+static void apply(const bool *allow, const bool *left_out, const char *reason)
 {
     size_t i;
     for (i = 0; i < g.napps; i++) {
-        if (allow[i]) {
+        if (left_out && left_out[i]) {
+            deny_app(g.apps[i].bundle_id, strlen(g.apps[i].bundle_id), "the client's answer left it out");
+        } else if (allow[i]) {
             grants_set(g.apps[i].bundle_id, GRANT_GRANTED, g.apps[i].tier, NULL);
         } else {
             grants_set(g.apps[i].bundle_id, GRANT_DENIED, CU_TIER_VIEW, reason);
@@ -147,7 +151,8 @@ static void apply(const bool *allow, const char *reason)
         }
     }
     for (i = 0; i < g.nflags; i++) {
-        if (allow[g.napps + i]) grants_add_flags(FLAGS[g.flags[i]].bit);
+        if (left_out && left_out[g.napps + i]) deny_json(NULL, FLAGS[g.flags[i]].name, "the client's answer left it out");
+        else if (allow[g.napps + i]) grants_add_flags(FLAGS[g.flags[i]].bit);
         else deny_json(NULL, FLAGS[g.flags[i]].name, reason);
     }
 }
@@ -220,11 +225,11 @@ static void send_cancelled(const char *reason)
 
 /* Withdraws whichever asker did not settle it; reason goes with the
    elicitation's cancellation. */
-static void withdraw(settler by, const char *reason, bool notify)
+static void withdraw(settler by, const char *reason)
 {
     if (by != BY_PANEL && g.panel_open) cu_panel_close();
     g.panel_open = false;
-    if (by != BY_ELICITATION && g.eliciting && notify) send_cancelled(reason);
+    if (by != BY_ELICITATION && g.eliciting) send_cancelled(reason);
     g.eliciting = false;
 }
 
@@ -234,7 +239,7 @@ static void finish(settler by, const char *reason)
 {
     size_t n;
     char *reply;
-    withdraw(by, reason, true);
+    withdraw(by, reason);
     reply = reply_text(&n);
     core_answer(g.id ? yyjson_doc_get_root(g.id) : NULL, reply, n);
     free(reply);
@@ -245,7 +250,7 @@ static void on_panel(const bool *allow, void *ctx)
 {
     if (!g.asking || !g.panel_open || (uintptr_t)ctx != g_generation) return;
     g.panel_open = false;
-    if (allow) apply(allow, "not allowed on the desktop");
+    if (allow) apply(allow, NULL, "not allowed on the desktop");
     else deny_pending("denied on the desktop", true);
     finish(BY_PANEL, "answered on the desktop");
 }
@@ -520,7 +525,7 @@ static bool str_is(yyjson_val *v, const char *s)
 
 /* The elicitation's answer: true with the answers in allow, or false with
    the fault in why. */
-static bool read_content(yyjson_val *content, bool *allow, text *why)
+static bool read_content(yyjson_val *content, bool *allow, bool *left_out, text *why)
 {
     yyjson_val *v;
     size_t i;
@@ -537,6 +542,7 @@ static bool read_content(yyjson_val *content, bool *allow, text *why)
             return false;
         }
         allow[i] = v && yyjson_get_bool(v);
+        left_out[i] = !v;
     }
     return true;
 }
@@ -546,7 +552,7 @@ void approval_response(yyjson_val *msg)
     yyjson_val *id = yyjson_obj_get(msg, "id"), *result = yyjson_obj_get(msg, "result"),
                *error = yyjson_obj_get(msg, "error"), *action, *text_v;
     text why = { NULL, 0, 0 }, lasting = { NULL, 0, 0 };
-    bool *allow;
+    bool *allow, *left_out;
     char *shown;
     if (!g.asking || !g.eliciting || !str_is(id, g.elicit_id)) {
         shown = id ? yyjson_val_write(id, YYJSON_WRITE_ALLOW_INF_AND_NAN, NULL) : NULL;
@@ -573,15 +579,17 @@ void approval_response(yyjson_val *msg)
         deny_pending(why.s, false);
     } else {
         allow = malloc((g.napps + g.nflags + 1) * sizeof *allow);
-        if (!allow) abort();
-        if (read_content(yyjson_obj_get(result, "content"), allow, &why)) {
+        left_out = malloc((g.napps + g.nflags + 1) * sizeof *left_out);
+        if (!allow || !left_out) abort();
+        if (read_content(yyjson_obj_get(result, "content"), allow, left_out, &why)) {
             text_putf(&lasting, "not allowed in %s", g_session.client_name);
-            apply(allow, lasting.s);
+            apply(allow, left_out, lasting.s);
             free(lasting.s);
         } else {
             deny_pending(why.s, false);
         }
         free(allow);
+        free(left_out);
     }
     free(why.s);
     finish(BY_ELICITATION, "");
@@ -594,7 +602,7 @@ void approval_cancelled(yyjson_val *params)
     id = g.id ? yyjson_doc_get_root(g.id) : NULL;
     if (!id || !yyjson_equals(rid, id)) return;
     sys_log("request_access was cancelled while waiting for the person");
-    withdraw(BY_NEITHER, "the request was cancelled", true);
+    withdraw(BY_NEITHER, "the request was cancelled");
     call_reset();
 }
 
@@ -613,6 +621,8 @@ void approval_fire(void)
 void approval_withdraw(void)
 {
     if (!g.asking) return;
-    withdraw(BY_NEITHER, "", false);
+    /* After a stop signal core_write sends nothing, so only end of input
+       tells the client. */
+    withdraw(BY_NEITHER, "the session is ending");
     call_reset();
 }
