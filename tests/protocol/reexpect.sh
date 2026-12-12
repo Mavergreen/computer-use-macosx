@@ -104,12 +104,15 @@ def runner_failure_at(top):
     return int(m.group(1)) if m else None
 
 
+engine_only = len(sys.argv) > 6
 old = load(old_path)
 new = load(emitted_path)
 old_top = None
 recorded = None
 if old is not None:
     recorded = old.get("recorded")
+    if engine_only:
+        recorded = None
     old_top = OD((k, old[k]) for k in ("stdout", "calls", "exit"))
 
 if old_top is not None:
@@ -133,7 +136,7 @@ if old_top is not None:
 
 top = OD((k, new[k]) for k in ("stdout", "calls", "exit"))
 text = "{\n" + block(top)
-if recorded is None and old_top is not None and plain(flat(old_top)) != plain(flat(top)):
+if not engine_only and recorded is None and old_top is not None and plain(flat(old_top)) != plain(flat(top)):
     recorded = old_top
 if recorded is not None:
     text += ",\n\"recorded\": {\n" + block(recorded) + "\n}"
@@ -154,7 +157,9 @@ for name in "$@"; do
   fi
   "$runner" --emit "$scenario" > "$tmp/emitted.json"
   if [ -f "$expected" ]; then old="$expected"; else old=/dev/null; fi
-  "$py" -c "$merge" "$old" "$tmp/emitted.json" "$runner" "$scenario" "$tmp/new.json"
+  only=
+  if grep -q '^"engine_only": true,$' "$scenario"; then only=engine_only; fi
+  "$py" -c "$merge" "$old" "$tmp/emitted.json" "$runner" "$scenario" "$tmp/new.json" $only
   if [ -f "$expected" ] && cmp -s "$expected" "$tmp/new.json"; then
     echo "unchanged: $name"
     continue
