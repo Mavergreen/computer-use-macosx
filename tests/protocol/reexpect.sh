@@ -1,21 +1,21 @@
 #!/bin/sh
 # platform: host-agnostic -- needs a C compiler and python2.7 (or python3)
 # spec: 2026-12-12-app-approvals Task 1 -- reexpect.sh NAME... rewrites tests/protocol/expected/NAME.json from `runner --emit`, keeping what Python recorded under "recorded"
-#
-# For each NAME (a scenario, with or without .json):
-#   - the new top level is what the engine does now;
-#   - where the new top level differs from the old one, the old one goes
-#     under "recorded", unless a "recorded" is already there;
-#   - an annotated stdout entry ({"line", "mentions"}) stays as it was while
-#     the engine's reply still satisfies it, and is replaced by the emitted
-#     line when not;
-#   - a diff of the file is printed for review.
-# RUNNER=path uses a runner already built (protocol-test.sh's); otherwise one
-# is built here with $CC (default cc).
 set -eu
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 proto="$repo/tests/protocol"
-[ "$#" -gt 0 ] || { echo "usage: sh tests/protocol/reexpect.sh NAME..." >&2; exit 2; }
+if [ "$#" -eq 0 ]; then
+  cat >&2 <<'USAGE'
+usage: sh tests/protocol/reexpect.sh NAME...
+Rewrites tests/protocol/expected/NAME.json from `runner --emit`: the new top
+level is what the engine does now; where it differs from the old one, the old
+one goes under "recorded" unless one is already there. An annotated stdout
+entry stays while the engine's reply still satisfies it, and gives way to the
+emitted line when not. A diff is printed for review.
+RUNNER=path uses a runner already built; otherwise one is built with $CC.
+USAGE
+  exit 2
+fi
 
 py=/usr/bin/python2.7
 [ -x "$py" ] || py="$(command -v python3 || command -v python2.7 || command -v python)"
@@ -54,12 +54,10 @@ def load(path):
 
 
 def tagged(text):
-    # Number kinds exact, object key order ignored, as the runner compares stdout.
     return json.loads(text, parse_int=lambda s: ("i", s), parse_float=lambda s: ("f", s))
 
 
 def plain(x):
-    # Without OrderedDict, so == ignores key order (and says 1 == 1.0, as the runner does for calls).
     if isinstance(x, dict):
         return dict((k, plain(v)) for k, v in x.items())
     if isinstance(x, list):
@@ -98,7 +96,6 @@ def flat(top):
 
 
 def runner_failure_at(top):
-    # The index of the first stdout entry the runner rejects, or None.
     with open(out_path + ".try", "w") as f:
         f.write("{\n" + block(top) + "\n}\n")
     p = subprocess.Popen([runner, scenario, out_path + ".try"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -116,7 +113,6 @@ if old is not None:
     old_top = OD((k, old[k]) for k in ("stdout", "calls", "exit"))
 
 if old_top is not None:
-    # Keep the old text of whatever still means the same.
     if plain(old_top["calls"]) == plain(new["calls"]):
         new["calls"] = old_top["calls"]
     stdout = []
@@ -128,7 +124,6 @@ if old_top is not None:
             line = e   # tried below; replaced by the emitted line if the runner refuses it
         stdout.append(line)
     new["stdout"] = stdout
-    # An annotation the engine no longer satisfies gives way to the emitted line.
     emitted = load(emitted_path)["stdout"]
     while True:
         i = runner_failure_at(new)
@@ -139,7 +134,6 @@ if old_top is not None:
 top = OD((k, new[k]) for k in ("stdout", "calls", "exit"))
 text = "{\n" + block(top)
 if recorded is None and old_top is not None and plain(flat(old_top)) != plain(flat(top)):
-    # Compare calls and exit loosely (1 == 1.0), stdout by the runner above.
     recorded = old_top
 if recorded is not None:
     text += ",\n\"recorded\": {\n" + block(recorded) + "\n}"
