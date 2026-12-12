@@ -1,0 +1,19 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.TextEdit"},
+"listdir": {},
+"canned": {
+ "list_window_locations": [[{"bundleId": "com.apple.TextEdit", "ownerName": "TextEdit", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 41, "layer": 0}, {"bundleId": "com.apple.Preview", "ownerName": "Preview", "windowTitle": "", "displayId": 69731906, "bounds": {"x": 0, "y": 22, "width": 800, "height": 600}, "windowNumber": 42, "layer": 0}]],
+ "hide_apps": [{"count": 2}, {"count": 1}, {"count": 1}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Preview\"],\"reason\":\"Look at a picture.\"}}}",
+ {"panel": [true]},
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"open_application\",\"arguments\":{\"app\":\"Preview\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}"
+]
+}

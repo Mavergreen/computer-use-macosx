@@ -1,8 +1,8 @@
 {
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
-"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"No host app was found (no app among the ancestors), so nothing is hidden or guarded.\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
-"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"text\":\"Key pressed.\",\"type\":\"text\"},{\"text\":\"No host app was found (no app among the ancestors), so nothing is hidden or guarded.\",\"type\":\"text\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"No host app was found (no app among the ancestors), so the app running this session is not hidden or guarded.\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Key pressed.\"},{\"type\":\"text\",\"text\":\"No host app was found (no app among the ancestors), so the app running this session is not hidden or guarded.\"}],\"isError\":false}}",
 "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"Key pressed.\",\"type\":\"text\"}],\"isError\":false}}"
 ],
 "calls": [

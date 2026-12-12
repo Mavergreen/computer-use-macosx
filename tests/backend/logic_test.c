@@ -264,19 +264,24 @@ static void check_events(void)
 /* The running apps, for cu_hide_apps and cu_unhide_apps: the backend asks
    backend_fake_app, backend_fake_hide and backend_fake_shown in place of
    the workspace and the window list. An app shows a window when it runs
-   and is not hidden. */
+   and is not hidden. One that refuses turns every hide down, as some
+   background-only apps do. With lazy_hide, a hide is taken but isHidden
+   does not change yet, as NSRunningApplication's does not until the run
+   loop next runs. */
 static struct {
     const char *bundle;
-    bool running, hidden;
+    bool running, hidden, refuses;
     int hides, unhides;
 } fake_apps[] = {
-    { "test.engine-hid", true, false, 0, 0 },
-    { "test.user-hid", true, true, 0, 0 },
-    { "test.not-running", false, false, 0, 0 },
-    { "test.other", true, false, 0, 0 },
-    { "test.granted", true, false, 0, 0 },
-    { "test.user-hid-other", true, true, 0, 0 },
+    { "test.engine-hid", true, false, false, 0, 0 },
+    { "test.user-hid", true, true, false, 0, 0 },
+    { "test.not-running", false, false, false, 0, 0 },
+    { "test.other", true, false, false, 0, 0 },
+    { "test.granted", true, false, false, 0, 0 },
+    { "test.user-hid-other", true, true, false, 0, 0 },
+    { "test.refuses", true, false, true, 0, 0 },
 };
+static bool lazy_hide;
 
 bool backend_fake_app(const char *bundle_id, bool *is_hidden);
 bool backend_fake_hide(const char *bundle_id, bool hide);
@@ -299,7 +304,8 @@ bool backend_fake_hide(const char *bundle_id, bool hide)
     size_t i;
     for (i = 0; i < COUNT(fake_apps); i++) {
         if (strcmp(fake_apps[i].bundle, bundle_id) != 0 || !fake_apps[i].running) continue;
-        fake_apps[i].hidden = hide;
+        if (hide && fake_apps[i].refuses) return false;
+        if (!hide || !lazy_hide) fake_apps[i].hidden = hide;
         if (hide) fake_apps[i].hides++;
         else fake_apps[i].unhides++;
         return true;
@@ -336,6 +342,7 @@ static void fake_apps_reset(void)
     size_t i;
     for (i = 0; i < COUNT(fake_apps); i++) {
         fake_apps[i].hidden = strstr(fake_apps[i].bundle, "user-hid") != NULL;
+        fake_apps[i].running = strcmp(fake_apps[i].bundle, "test.not-running") != 0;
         fake_apps[i].hides = fake_apps[i].unhides = 0;
     }
 }
@@ -409,6 +416,53 @@ static void check_hide_others(void)
                true);
     hide_check("the engine never touched the user's hidden apps", ok,
                fake_apps[1].hides + fake_apps[1].unhides + fake_apps[5].hides + fake_apps[5].unhides == 0, true);
+    hide_check("an app that refused the hide was never recorded, so never shown", ok,
+               fake_apps[6].unhides == 0 && !fake_apps[6].hidden, true);
+    unsetenv("CU_MAVERICKS_HOST");
+}
+
+/* With no host, an app the engine hid is counted, and so shown again at
+   idle, though isHidden still says it shows. */
+static void check_hide_lazy(void)
+{
+    static const char *const keep[] = { "test.granted" };
+    cu_error err = { { 0 } };
+    size_t count = 0;
+    bool ok;
+    fake_apps_reset();
+    setenv("CU_MAVERICKS_HOST", "none", 1);
+    backend_find_hosts();
+    lazy_hide = true;
+    ok = cu_hide_apps(keep, 1, true, &count, &err);
+    lazy_hide = false;
+    hide_check("the two apps the engine hid are counted before isHidden changes", ok, count == 2, true);
+    hide_check("they were hidden", ok, fake_apps[0].hides == 1 && fake_apps[3].hides == 1, true);
+    fake_apps[0].hidden = fake_apps[3].hidden = true;   /* the run loop ran */
+    ok = cu_unhide_apps(&err);
+    hide_check("and both are shown again", ok, fake_apps[0].unhides == 1 && fake_apps[3].unhides == 1, true);
+    unsetenv("CU_MAVERICKS_HOST");
+}
+
+/* An app the engine hid and that is granted since is shown at the next
+   cu_hide_apps, and is not the engine's to show again. */
+static void check_show_granted(void)
+{
+    static const char *const before[] = { "test.granted" };
+    static const char *const after[] = { "test.granted", "test.other" };
+    cu_error err = { { 0 } };
+    size_t count = 0;
+    bool ok;
+    fake_apps_reset();
+    setenv("CU_MAVERICKS_HOST", "none", 1);
+    backend_find_hosts();
+    ok = cu_hide_apps(before, 1, true, &count, &err);
+    hide_check("the ungranted app is hidden", ok, fake_apps[3].hidden, true);
+    ok = cu_hide_apps(after, 2, true, &count, &err);
+    hide_check("once granted it is shown at the next call", ok, !fake_apps[3].hidden && fake_apps[3].unhides == 1,
+               true);
+    hide_check("and no longer counted", ok, count == 1, true);
+    ok = cu_unhide_apps(&err);
+    hide_check("the unhide leaves it to the session", ok, fake_apps[3].unhides == 1, true);
     unsetenv("CU_MAVERICKS_HOST");
 }
 
@@ -674,6 +728,8 @@ int main(int argc, char **argv)
     check_events();
     check_hide();
     check_hide_others();
+    check_hide_lazy();
+    check_show_granted();
     check_tiers();
     check_owner_rule();
     yyjson_doc_free(doc);

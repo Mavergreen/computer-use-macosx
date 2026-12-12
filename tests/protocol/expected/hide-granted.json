@@ -1,0 +1,32 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"1 other app not granted for this session is hidden.\"},{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [{\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.TextEdit\\\"}, {\\\"tier\\\": \\\"full\\\", \\\"app\\\": \\\"com.apple.Preview\\\"}], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": []}\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"Preview\\\".\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "com.apple.TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit"], "others": true}],
+["sleep", {"seconds": 0.15}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["resolve_app", {"name": "Preview"}],
+["app_tier", {"bundle_id": "com.apple.Preview"}],
+["list_running_applications", {}],
+["panel_open", {"apps": ["com.apple.Preview"], "flags": [], "hide_count": 1}],
+["resolve_app", {"name": "Preview"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.apple.Preview"], "others": true}],
+["open_application", {"app": "com.apple.Preview", "wait_seconds": 3.0}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.apple.Preview"], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["unhide_apps", {}]
+],
+"exit": 0
+}

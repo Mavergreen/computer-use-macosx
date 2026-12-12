@@ -101,8 +101,10 @@ bool json_value(text *t, yyjson_val *v, int depth);
 /* Asks the backend for the hosts into g_session, unless it was asked during
    this tool call. */
 bool hosts_refresh(cu_error *err);
-/* With no host, "No host app was found (REASON), so nothing is hidden or
-   guarded."; malloc'd. NULL when there is a host, or nothing to say. */
+/* With no host, "No host app was found (REASON), so the app running this
+   session is not hidden or guarded." (other apps still are), or with
+   approvals off "..., so nothing is hidden or guarded."; malloc'd. NULL
+   when there is a host, or nothing to say. */
 char *host_notice(void);
 
 /* What the input needs: the click tier for the pointer, full for keys. */

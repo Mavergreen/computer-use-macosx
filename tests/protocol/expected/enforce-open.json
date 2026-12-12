@@ -15,12 +15,17 @@
 ["app_tier", {"bundle_id": "com.example.Host"}],
 ["resolve_app", {"name": "Preview"}],
 ["resolve_app", {"name": "TextEdit"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.example.Host"], "others": true}],
 ["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}],
 ["resolve_app", {"name": "com.example.Host"}],
 ["resolve_app", {"name": "Nope"}],
 ["resolve_app", {"name": "Preview"}],
 ["resolve_app", {"name": "the text editor"}],
-["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}]
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.example.Host"], "others": true}],
+["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}],
+["unhide_apps", {}]
 ],
 "exit": 0
 }

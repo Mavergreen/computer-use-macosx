@@ -293,7 +293,8 @@ static void log_hosts(const char *found_by)
 {
     char *t;
     if (!g_hosts.n) {
-        sys_log("No host app was found (%s), so nothing is hidden or guarded.", hosts_reason());
+        sys_log("No host app was found (%s), so the app running this session is not hidden or guarded.",
+                hosts_reason());
         return;
     }
     t = hosts_text();
@@ -1460,12 +1461,12 @@ OUT_OF_LINE static bool app_state(id a, bool *is_hidden)
     return true;
 }
 
-/* a.hide(); false when a is not a running application */
+/* a.hide(); false when a is not a running application, or refused (as
+   some background-only apps do) */
 OUT_OF_LINE static bool hide_app(id a)
 {
     if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
-    [a hide];
-    return true;
+    return [a hide] ? true : false;
 }
 
 /* a.unhide(); false when a is not a running application */
@@ -1520,10 +1521,12 @@ static bool is_host(const char *bundle_id)
     return named_in(bundle_id, (const char *const *)g_hosts.bundles, g_hosts.n);
 }
 
-/* Hides one app. Only an app it hid itself is recorded, for cu_unhide_apps
-   to show again: one the user had hidden already stays theirs, and stays
-   hidden after the idle unhide and at exit. One the engine hid before and
-   the user showed again is hidden again, and is still the engine's. */
+/* Hides one app. Only an app it hid itself, and that took the hide, is
+   recorded, for cu_unhide_apps to show again: one the user had hidden
+   already stays theirs, and stays hidden after the idle unhide and at
+   exit, and one that refused stays on screen and is not the engine's to
+   show. One the engine hid before and the user showed again is hidden
+   again, and is still the engine's. */
 static void hide_one(const char *b)
 {
     bool already = false;
@@ -1538,10 +1541,27 @@ static void hide_one(const char *b)
     g_hidden[g_nhidden++] = xstrdup(b);
 }
 
+/* Shows, and forgets, every app the engine hid that keep now names and
+   that is not a host: granted since it was hidden. */
+static void show_granted(const char *const *keep, size_t nkeep)
+{
+    size_t i = 0, k;
+    while (i < g_nhidden) {
+        if (!named_in(g_hidden[i], keep, nkeep) || is_host(g_hidden[i])) {
+            i++;
+            continue;
+        }
+        app_unhide(g_hidden[i]);
+        free(g_hidden[i]);
+        for (k = i + 1; k < g_nhidden; k++) g_hidden[k - 1] = g_hidden[k];
+        g_nhidden--;
+    }
+}
+
 /* The hosts first, whether or not keep names them, then, with others,
    every app showing a window that keep does not name (shown_apps leaves
    this process out). An app the user hid shows no window, so it is never
-   among them. */
+   among them. An app the engine hid that keep names now is shown again. */
 bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err)
 {
     @autoreleasepool {
@@ -1554,18 +1574,18 @@ bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *co
         for (i = 0; i < g_hosts.n; i++) hide_one(g_hosts.bundles[i]);
         *count = g_hosts.n;
         if (!others) return true;
+        show_granted(keep, nkeep);
         shown = shown_apps(&n);
         for (i = 0; i < n; i++) {
             if (!named_in(shown[i], keep, nkeep) && !is_host(shown[i])) hide_one(shown[i]);
             free(shown[i]);
         }
         free(shown);
-        /* The others the engine hid that are hidden now: not one that has
-           quit, or that the user showed again without a window. */
+        /* The others the engine hid that still run. Not isHidden: it
+           changes only when the run loop next runs, after this call. */
         for (i = 0; i < g_nhidden; i++) {
-            bool hidden = false;
-            if (is_host(g_hidden[i])) continue;
-            if (app_running(g_hidden[i], &hidden) && hidden) (*count)++;
+            bool hidden;
+            if (!is_host(g_hidden[i]) && app_running(g_hidden[i], &hidden)) (*count)++;
         }
         return true;
     }

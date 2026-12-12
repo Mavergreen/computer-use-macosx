@@ -2,7 +2,7 @@
 "stdout": [
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"version\":\"0.5.0\",\"name\":\"computer-use-macosx\"},\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2025-06-18\"}}",
 "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"}],\"isError\":false}}",
-"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"mimeType\":\"image/jpeg\",\"data\":\"SU1H\",\"type\":\"image\"},{\"text\":\"No host app was found (no client is attached to tmux session claudes), so nothing is hidden or guarded.\",\"type\":\"text\"}],\"isError\":false}}"
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"},{\"type\":\"text\",\"text\":\"No host app was found (no client is attached to tmux session claudes), so the app running this session is not hidden or guarded.\"}],\"isError\":false}}"
 ],
 "calls": [
 ["list_window_locations", {"bundle_ids": []}],

@@ -11,6 +11,8 @@
 ["resolve_app", {"name": "Cafe\u0301"}],
 ["app_tier", {"bundle_id": "com.apple.Cafe\u0301"}],
 ["resolve_app", {"name": "Cafe\u0301"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.finder", "com.apple.Cafe\u0301"], "others": true}],
 ["open_application", {"app": "com.apple.Cafe\u0301", "wait_seconds": 3.0}]
 ],
 "exit": 0,

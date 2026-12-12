@@ -165,7 +165,11 @@ char *host_notice(void)
 {
     text t = { NULL, 0, 0 };
     if (g_session.nhosts || !g_session.host_reason) return NULL;
-    text_putf(&t, "No host app was found (%s), so nothing is hidden or guarded.", g_session.host_reason);
+    if (grants_off())
+        text_putf(&t, "No host app was found (%s), so nothing is hidden or guarded.", g_session.host_reason);
+    else
+        text_putf(&t, "No host app was found (%s), so the app running this session is not hidden or guarded.",
+                  g_session.host_reason);
     return t.s;
 }
 
@@ -375,7 +379,9 @@ static bool hide_takes_off(const cu_window *w, size_t n, const char *const *keep
     return any;
 }
 
-bool apps_hide(bool *appeared, size_t *others, cu_error *err)
+/* apps_hide; guard false leaves the call unguarded, as open_application
+   is, so no no-host or approvals-off notice falls due. */
+static bool hide_apps_for(bool guard, bool *appeared, size_t *others, cu_error *err)
 {
     cu_window *wins;
     const char *const *keep;
@@ -386,7 +392,8 @@ bool apps_hide(bool *appeared, size_t *others, cu_error *err)
     if (appeared) *appeared = false;
     if (others) *others = 0;
     if (!still_going(err)) return false;
-    if (!guarded_hosts(&nhosts, err)) return false;
+    if (guard ? !guarded_hosts(&nhosts, err) : !hosts_refresh(err)) return false;
+    if (!guard) nhosts = g_session.nhosts;
     nkeep = grants_list(&keep, &tiers);
     /* With others, every window is asked for; without, only the hosts',
        and with neither nothing on screen is to go. */
@@ -412,6 +419,8 @@ bool apps_hide(bool *appeared, size_t *others, cu_error *err)
     if (others) *others = count > nhosts ? count - nhosts : 0;
     return still_going(err);
 }
+
+bool apps_hide(bool *appeared, size_t *others, cu_error *err) { return hide_apps_for(true, appeared, others, err); }
 
 bool app_guard_input(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
@@ -722,6 +731,13 @@ static bool t_open_application(yyjson_val *args, tool_out *out, cu_error *err)
     if (!open_blocked(app, n, out, &blocked, &launch, err) || blocked) {
         free(app);
         return blocked;
+    }
+    /* The hide shows the app again if the engine hid it before it was
+       granted (cu_hide_apps). */
+    if (!hide_apps_for(false, NULL, NULL, err)) {
+        free(launch);
+        free(app);
+        return false;
     }
     opened = launch ? cu_open_application(launch, strlen(launch), &r, err) : cu_open_application(app, n, &r, err);
     free(launch);

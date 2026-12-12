@@ -120,6 +120,8 @@
 ["hide_apps", {"keep": ["com.apple.Safari", "com.apple.TextEdit"], "others": true}],
 ["mouse_move", {"x": 10.0, "y": 20.0}],
 ["resolve_app", {"name": "Safari"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.Safari", "com.apple.TextEdit"], "others": true}],
 ["open_application", {"app": "com.apple.Safari", "wait_seconds": 3.0}],
 ["list_displays", {}],
 ["list_running_applications", {}],

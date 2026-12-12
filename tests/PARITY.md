@@ -47,8 +47,9 @@ drifted, and ignores the annotations described below.
   hides, guards and names them all ("Terminal and iTerm2"), names the one in
   front when the focus guard refuses, and unhides every app it hid, a
   detached client's terminal included. With no host it says so: `request_access`'s
-  `note` ends `No host app was found (REASON), so nothing is hidden or
-  guarded.`, and the first guarded tool call of the session adds that
+  `note` ends `No host app was found (REASON), so the app running this
+  session is not hidden or guarded.` (with approvals off, `..., so nothing
+  is hidden or guarded.`), and the first guarded tool call of the session adds that
   sentence as one more text item (`host-set`, `host-none`,
   `host-detached`).
 
@@ -234,7 +235,17 @@ re-expected it. The departures are:
   or `unhide_host` results matter, `engine_canned` gives the same results
   as `hide_apps` (`{"count": 1}` for one host hidden, `{"count": 0}` for
   none) or `unhide_apps` (`framing`, `host-guard`, `idle`,
-  `idle-unhide-fails`, `simple-host`).
+  `idle-unhide-fails`, `simple-host`). `open_application` of a granted
+  app hides first too, unguarded, so that an app the engine hid before it
+  was granted is shown again (`hide-granted`; `client-text`,
+  `enforce-open`, `simple-tools`, `tools-basic`,
+  `tools-list-nonascii-app`, `unicode` gain the calls).
+- With approvals on and no host, the no-host notice says `No host app was
+  found (REASON), so the app running this session is not hidden or
+  guarded.`, since other apps still are; Python said `..., so nothing is
+  hidden or guarded.`, which the engine keeps with approvals off
+  (`host-none`, `host-detached`, with Python's recording under
+  `recorded`; `approvals-off`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
