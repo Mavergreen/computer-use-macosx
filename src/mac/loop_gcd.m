@@ -1,6 +1,8 @@
 /* The core's main loop on the Mac (loop.h), in plain GCD and CF C calls:
-   the main thread runs CFRunLoopRun(), and all the work below runs on the
-   main queue, so the core runs on the main thread as AppKit expects.
+   the main thread runs AppKit's event loop (cu_run_main_loop), which also
+   drains the main queue, and all the work below runs on the main queue, so
+   the core runs on the main thread as AppKit expects, and the approval
+   panel gets its events while the core waits for the person.
 
    - Input on fd 0 is handed to core_handle_line line by line, and the
      session ends at end of input. A pipe, socket or terminal is watched by
@@ -32,6 +34,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "../backend.h"
 #include "../core/core.h"
 #include "../loop.h"
 #include "../sys.h"
@@ -162,8 +165,8 @@ int loop_gcd_run(void)
     } else {
         dispatch_async_f(main_q, NULL, drain_input);
     }
-    CFRunLoopRun();
-    /* Nothing stops the run loop: every way out goes through finish. */
+    cu_run_main_loop();
+    /* Nothing stops the event loop: every way out goes through finish. */
     finish(1);
     return 1;
 }

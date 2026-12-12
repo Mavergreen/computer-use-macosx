@@ -70,6 +70,9 @@ typedef enum { CU_SCROLL_UP, CU_SCROLL_DOWN, CU_SCROLL_LEFT, CU_SCROLL_RIGHT } c
 
 /* Run once, before anything else. */
 void cu_backend_init(void);
+/* Runs the main thread's event loop for good: the main queue's work, and
+   the approval panel's events. Never returns. */
+void cu_run_main_loop(void);
 /* Refreshes and returns the hosts (sticky; see the spec). *reason is set,
    and owned by the backend, when *n == 0.
 

@@ -52,6 +52,7 @@
 
 #include <errno.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -366,6 +367,13 @@ void cu_backend_init(void)
         [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
         hosts_find();
     }
+}
+
+/* AppKit's event loop, which also drains the main queue. Nothing calls
+   -stop:, so it does not return. */
+void cu_run_main_loop(void)
+{
+    [[NSApplication sharedApplication] run];
 }
 
 /* Runs the run loop for a while, so that AppKit's cached views of the
@@ -1987,19 +1995,380 @@ bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_er
 }
 
 /* ---- The approval panel ------------------------------------------------------
-   Not built yet: until it is, a client that cannot elicit has no way to ask,
-   and request_access denies the apps for that call. */
+   An NSPanel of this process, non-activating, at the floating level, put on
+   screen with orderFrontRegardless so that no app is activated, this one
+   included. The activation policy is Accessory while it shows (a
+   Prohibited process may not show windows) and Prohibited again after.
+
+   One checkbox per app (its name and tier, its warnings below it) and per
+   flag, all checked at first. "Allow for this session" (Return) sends the
+   checkboxes; "Deny" (Escape) and the close box send NULL. Whichever comes
+   first takes the panel down, then calls done once; a later press, or
+   cu_panel_close, finds no done to call. The buttons' actions come from
+   AppKit's event loop (cu_run_main_loop) on the main thread, so done never
+   runs inside cu_panel_open. */
+
+#define PANEL_WIDTH 460.0
+#define PANEL_MARGIN 20.0
+#define PANEL_GAP 8.0
+#define PANEL_INDENT 20.0
+
+static void panel_answer(bool allowed);
+
+@interface CUApprovalPanelTarget : NSObject <NSWindowDelegate>
+@end
+
+@implementation CUApprovalPanelTarget
+- (void)allow:(id)sender
+{
+    (void)sender;
+    panel_answer(true);
+}
+- (void)deny:(id)sender
+{
+    (void)sender;
+    panel_answer(false);
+}
+/* The close box denies; the panel is taken down by panel_answer. */
+- (BOOL)windowShouldClose:(id)sender
+{
+    (void)sender;
+    panel_answer(false);
+    return NO;
+}
+@end
+
+/* Sets this process's activation policy: false if AppKit refuses. */
+OUT_OF_LINE static bool set_policy(NSApplicationActivationPolicy policy)
+{
+    return [[NSApplication sharedApplication] setActivationPolicy:policy];
+}
+
+static id g_panel;              /* the open panel, retained; nil when none */
+static id g_panel_target;       /* its buttons' target and its delegate, kept */
+static id *g_panel_boxes;       /* its checkboxes: the apps', then the flags' */
+static size_t g_panel_nboxes;
+static cu_panel_done g_panel_done;
+static void *g_panel_ctx;
+
+/* Whether a checkbox is checked. */
+OUT_OF_LINE static bool box_checked(id b)
+{
+    if (![b isKindOfClass:CLASS(NSButton)]) return false;
+    return [(NSButton *)b state] == NSOnState;
+}
+
+/* Takes the panel off screen and forgets it, without calling done. It is
+   autoreleased, not released, because a button of it may be in the middle
+   of its action. */
+OUT_OF_LINE static void panel_take_down(id p)
+{
+    g_panel = nil;
+    g_panel_done = NULL;
+    g_panel_ctx = NULL;
+    free(g_panel_boxes);
+    g_panel_boxes = NULL;
+    g_panel_nboxes = 0;
+    if ([p isKindOfClass:CLASS(NSPanel)]) {
+        [(NSPanel *)p setDelegate:nil];
+        [(NSPanel *)p orderOut:nil];
+        [(NSPanel *)p autorelease];
+    }
+    set_policy(NSApplicationActivationPolicyProhibited);
+}
+
+static void panel_answer(bool allowed)
+{
+    cu_panel_done done = g_panel_done;
+    void *ctx = g_panel_ctx;
+    bool *allow = NULL;
+    size_t i;
+    if (!done) return;
+    if (allowed) {
+        allow = xmalloc(g_panel_nboxes * sizeof *allow);
+        for (i = 0; i < g_panel_nboxes; i++) allow[i] = box_checked(g_panel_boxes[i]);
+    }
+    panel_take_down(g_panel);
+    done(allow, ctx);
+    free(allow);
+}
+
+/* printf as an autoreleased NSString, from UTF-8. */
+static NSString *ns_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static NSString *ns_printf(const char *fmt, ...)
+{
+    va_list ap;
+    char *s;
+    NSString *ns;
+    int n;
+    va_start(ap, fmt);
+    n = vasprintf(&s, fmt, ap);
+    va_end(ap);
+    if (n < 0) abort();
+    ns = ns_of(s, (size_t)n);
+    free(s);
+    return ns;
+}
+
+/* The height text needs at the width given, wrapped. */
+OUT_OF_LINE static CGFloat cell_height(id cell, CGFloat width)
+{
+    if (![cell isKindOfClass:CLASS(NSCell)]) return 17.0;
+    return ceil([(NSCell *)cell cellSizeForBounds:NSMakeRect(0, 0, width, 10000.0)].height);
+}
+
+/* A wrapped, read-only label, autoreleased, and its height. */
+OUT_OF_LINE static id new_label(NSString *text, NSFont *font, CGFloat width, CGFloat *height)
+{
+    id f = [NSTextField alloc];
+    if (![f isKindOfClass:CLASS(NSTextField)]) return nil;
+    f = [(NSTextField *)f initWithFrame:NSMakeRect(0, 0, width, 17.0)];
+    if (![f isKindOfClass:CLASS(NSTextField)]) return nil;
+    [(NSTextField *)f autorelease];
+    [(NSTextField *)f setStringValue:text];
+    [(NSTextField *)f setFont:font];
+    [(NSTextField *)f setBezeled:NO];
+    [(NSTextField *)f setDrawsBackground:NO];
+    [(NSTextField *)f setEditable:NO];
+    [(NSTextField *)f setSelectable:NO];
+    *height = cell_height([(NSTextField *)f cell], width);
+    return f;
+}
+
+/* A button, autoreleased: a checked checkbox, or a push button sending
+   action to the panel's target. */
+OUT_OF_LINE static id new_button(NSString *title, SEL action, NSString *key, CGFloat width)
+{
+    id b = [NSButton alloc];
+    if (![b isKindOfClass:CLASS(NSButton)]) return nil;
+    b = [(NSButton *)b initWithFrame:NSMakeRect(0, 0, width, action ? 32.0 : 18.0)];
+    if (![b isKindOfClass:CLASS(NSButton)]) return nil;
+    [(NSButton *)b autorelease];
+    [(NSButton *)b setTitle:title];
+    if (action) {
+        [(NSButton *)b setButtonType:NSMomentaryPushInButton];
+        [(NSButton *)b setBezelStyle:NSRoundedBezelStyle];
+        [(NSButton *)b setKeyEquivalent:key];
+        [(NSButton *)b setTarget:g_panel_target];
+        [(NSButton *)b setAction:action];
+    } else {
+        [(NSButton *)b setButtonType:NSSwitchButton];
+        [(NSButton *)b setState:NSOnState];
+    }
+    return b;
+}
+
+/* Puts v into view at the frame given. */
+OUT_OF_LINE static void place(id v, id view, NSRect frame)
+{
+    if (![v isKindOfClass:CLASS(NSView)] || ![view isKindOfClass:CLASS(NSView)]) return;
+    [(NSView *)v setFrame:frame];
+    [(NSView *)view addSubview:(NSView *)v];
+}
+
+/* The words for a flag, as the elicitation has them. */
+static const char *flag_words(const char *flag)
+{
+    static const char *const words[][2] = {
+        { "clipboardRead", "read the clipboard" },
+        { "clipboardWrite", "write the clipboard" },
+        { "systemKeyCombos", "send system key combos (quit an app, switch apps, lock the screen)" },
+    };
+    size_t i;
+    for (i = 0; i < sizeof words / sizeof *words; i++)
+        if (strcmp(words[i][0], flag) == 0) return words[i][1];
+    return flag;
+}
+
+static const char *tier_words(cu_tier tier)
+{
+    if (tier == CU_TIER_VIEW) return "view only";
+    if (tier == CU_TIER_CLICK) return "click only";
+    return "full access";
+}
+
+/* The panel's rows, top to bottom, before they are placed. */
+typedef struct {
+    id view;
+    CGFloat height, indent, gap;   /* gap: the space above it */
+} panel_row;
+
+typedef struct {
+    panel_row *rows;   /* room for every row: see new_panel */
+    size_t n;
+    bool missing;      /* AppKit failed to make one */
+} panel_rows;
+
+static void add_row(panel_rows *r, id view, CGFloat height, CGFloat indent, CGFloat gap)
+{
+    if (!view) {
+        r->missing = true;
+        return;
+    }
+    r->rows[r->n].view = view;
+    r->rows[r->n].height = height;
+    r->rows[r->n].indent = indent;
+    r->rows[r->n].gap = r->n ? gap : 0;
+    r->n++;
+}
+
+/* A panel, retained, around content (of the size given), floating,
+   non-activating and centred; nil if AppKit gives back something else. */
+OUT_OF_LINE static id alloc_panel(CGFloat width, CGFloat height, NSView *content)
+{
+    id p = [NSPanel alloc];
+    if (![p isKindOfClass:CLASS(NSPanel)]) return nil;
+    p = [(NSPanel *)p initWithContentRect:NSMakeRect(0, 0, width, height)
+                                styleMask:NSTitledWindowMask | NSClosableWindowMask | NSNonactivatingPanelMask
+                                  backing:NSBackingStoreBuffered
+                                    defer:NO];
+    if (![p isKindOfClass:CLASS(NSPanel)]) return nil;
+    [(NSPanel *)p setTitle:@"Approve apps for this session"];
+    [(NSPanel *)p setContentView:content];
+    [(NSPanel *)p setReleasedWhenClosed:NO];
+    [(NSPanel *)p setHidesOnDeactivate:NO];
+    [(NSPanel *)p setFloatingPanel:YES];
+    [(NSPanel *)p setLevel:NSFloatingWindowLevel];
+    [(NSPanel *)p setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
+    [(NSPanel *)p setDelegate:g_panel_target];
+    [(NSPanel *)p center];
+    return p;
+}
+
+/* Puts the panel on screen without activating any app. */
+OUT_OF_LINE static void show_panel(id p)
+{
+    if ([p isKindOfClass:CLASS(NSPanel)]) [(NSPanel *)p orderFrontRegardless];
+}
+
+/* A new panel, retained, holding ask's rows and buttons, its checkboxes
+   in g_panel_boxes; nil if AppKit gives back something else. */
+static id new_panel(const cu_ask *ask)
+{
+    static const char *const warning[] = {
+        "can run commands on your computer",
+        "can open, change, or delete any file, and run apps and scripts",
+        "can change system settings",
+    };
+    NSFont *body = [NSFont systemFontOfSize:[NSFont systemFontSize]];
+    NSFont *bold = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
+    NSFont *small = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
+    CGFloat inner = PANEL_WIDTH - 2 * PANEL_MARGIN, h, total, y;
+    panel_rows rows, *r = &rows;
+    id content, box, allow, deny;
+    size_t i, k;
+
+    /* the heading, the reason, each app and its three warnings at most,
+       each flag, and the hidden apps */
+    r->rows = xmalloc((3 + 4 * ask->napps + ask->nflags) * sizeof *r->rows);
+    r->n = 0;
+    r->missing = false;
+    g_panel_nboxes = 0;
+    g_panel_boxes = xmalloc((ask->napps + ask->nflags) * sizeof *g_panel_boxes);
+    if (ask->napps)
+        add_row(r, new_label(ns_printf("%s asks to use %s on this Mac for this session:", ask->client,
+                                       ask->napps == 1 ? "this app" : "these apps"), bold, inner, &h),
+                h, 0, 0);
+    else
+        add_row(r, new_label(ns_printf("%s asks for more on this Mac for this session:", ask->client), bold, inner, &h),
+                h, 0, 0);
+    if (ask->reason && *ask->reason)
+        add_row(r, new_label(ns_printf("Why: %s", ask->reason), body, inner, &h), h, 0, PANEL_GAP);
+    for (i = 0; i < ask->napps; i++) {
+        box = new_button(ns_printf("%s (%s)", ask->apps[i].name, tier_words(ask->apps[i].tier)), NULL, nil, inner);
+        add_row(r, box, 18.0, 0, PANEL_GAP + (i == 0 ? 4.0 : 0));
+        g_panel_boxes[g_panel_nboxes++] = box;
+        for (k = 0; k < 3; k++)
+            if (ask->apps[i].warnings & (1u << k))
+                add_row(r, new_label(ns_printf("Warning: %s %s.", ask->apps[i].name, warning[k]), small,
+                                     inner - PANEL_INDENT, &h),
+                        h, PANEL_INDENT, 2.0);
+    }
+    for (i = 0; i < ask->nflags; i++) {
+        box = new_button(ns_printf("Permission to %s", flag_words(ask->flags[i])), NULL, nil, inner);
+        add_row(r, box, 18.0, 0, PANEL_GAP + (i == 0 && !ask->napps ? 4.0 : 0));
+        g_panel_boxes[g_panel_nboxes++] = box;
+    }
+    if (ask->hide_count)
+        add_row(r, new_label(ns_printf("%lu other app%s will be hidden while %s works.", (unsigned long)ask->hide_count,
+                                       ask->hide_count == 1 ? "" : "s", ask->client), body, inner, &h),
+                h, 0, PANEL_GAP + 4.0);
+    allow = new_button(@"Allow for this session", @selector(allow:), @"\r", 180.0);
+    deny = new_button(@"Deny", @selector(deny:), @"\033", 96.0);
+    if (!allow || !deny || r->missing) {
+        free(r->rows);
+        return nil;
+    }
+
+    total = PANEL_MARGIN;
+    for (i = 0; i < r->n; i++) total += r->rows[i].gap + r->rows[i].height;
+    total += 16.0 + 32.0 + PANEL_MARGIN - 6.0;
+    content = [NSView alloc];
+    if (![content isKindOfClass:CLASS(NSView)]) { free(r->rows); return nil; }
+    content = [(NSView *)content initWithFrame:NSMakeRect(0, 0, PANEL_WIDTH, total)];
+    if (![content isKindOfClass:CLASS(NSView)]) { free(r->rows); return nil; }
+    [(NSView *)content autorelease];
+    y = total - PANEL_MARGIN;
+    for (i = 0; i < r->n; i++) {
+        y -= r->rows[i].gap + r->rows[i].height;
+        place(r->rows[i].view, content,
+              NSMakeRect(PANEL_MARGIN + r->rows[i].indent, y, inner - r->rows[i].indent, r->rows[i].height));
+    }
+    free(r->rows);
+    place(allow, content, NSMakeRect(PANEL_WIDTH - PANEL_MARGIN + 6.0 - 180.0, PANEL_MARGIN - 6.0, 180.0, 32.0));
+    place(deny, content, NSMakeRect(PANEL_WIDTH - PANEL_MARGIN + 6.0 - 180.0 - 96.0, PANEL_MARGIN - 6.0, 96.0, 32.0));
+
+    return alloc_panel(PANEL_WIDTH, total, (NSView *)content);
+}
 
 bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err)
 {
-    (void)ask;
-    (void)done;
-    (void)ctx;
-    cu_error_set(err, "the desktop panel is not built yet");
-    return false;
+    @autoreleasepool {
+        CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+        id target, p;
+        if (!session) {
+            cu_error_set(err, "there is no window server session to show the panel in");
+            return false;
+        }
+        CFRelease(session);
+        if (g_panel) panel_take_down(g_panel);
+        if (!g_panel_target) {
+            target = [CUApprovalPanelTarget alloc];
+            if (![target isKindOfClass:CLASS(CUApprovalPanelTarget)]) target = nil;
+            else target = [(CUApprovalPanelTarget *)target init];
+            if (![target isKindOfClass:CLASS(CUApprovalPanelTarget)]) {
+                cu_error_set(err, "the panel could not be made");
+                return false;
+            }
+            g_panel_target = target;
+        }
+        if (!set_policy(NSApplicationActivationPolicyAccessory)) {
+            cu_error_set(err, "this process may not show a window");
+            return false;
+        }
+        p = new_panel(ask);
+        if (![p isKindOfClass:CLASS(NSPanel)]) {
+            free(g_panel_boxes);
+            g_panel_boxes = NULL;
+            g_panel_nboxes = 0;
+            set_policy(NSApplicationActivationPolicyProhibited);
+            cu_error_set(err, "the panel could not be made");
+            return false;
+        }
+        show_panel(p);
+        g_panel = p;
+        g_panel_done = done;
+        g_panel_ctx = ctx;
+        return true;
+    }
 }
 
-void cu_panel_close(void) {}
+void cu_panel_close(void)
+{
+    @autoreleasepool {
+        if (g_panel) panel_take_down(g_panel);
+    }
+}
 
 /* ---- Clipboard and waiting -------------------------------------------------- */
 

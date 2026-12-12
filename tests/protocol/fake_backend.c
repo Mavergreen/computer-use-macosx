@@ -743,6 +743,9 @@ static bool call_void(const char *name, yyjson_mut_val *p, cu_error *err)
 
 void cu_backend_init(void) {}
 
+/* Never called: the runner feeds the core itself. */
+void cu_run_main_loop(void) { abort(); }
+
 /* Not logged: the recordings have no such call (Python read its one host
    from a variable). */
 bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_error *err)

@@ -292,7 +292,9 @@ backend, on a pipe (`runner-live --live`):
 
 The Mac binary runs the same core and line splitter (`src/loop_shared.c`)
 under `loop_gcd_run` (`src/mac/loop_gcd.m`): GCD sources on the main queue,
-with `CFRunLoopRun()` on the main thread. `tests/mcp-smoke.py` checks it
+with AppKit's event loop (`cu_run_main_loop`, `[NSApp run]`) on the main
+thread, which drains the main queue and serves the approval panel.
+`tests/mcp-smoke.py` checks it
 without touching the desktop (`CU_MAVERICKS_HOST=none`, so no host app, and
 no input events), apart from its first run, which finds the host apps but
 only lists the tools: EOF after the handshake exits 0; stdin from an empty file

@@ -15,7 +15,8 @@
 int loop_posix_run(int fd);
 
 /* On the Mac, on fd 0, with GCD sources on the main queue under
-   CFRunLoopRun(): it exits with the status and does not return. */
+   AppKit's event loop (cu_run_main_loop): it exits with the status and
+   does not return. */
 int loop_gcd_run(void);
 
 /* What the loops share (src/loop_shared.c, POSIX C). */
