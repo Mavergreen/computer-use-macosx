@@ -92,6 +92,15 @@ if ! "$tmp/sys_files_unit"; then
   echo "FAIL: sys_files unit checks" >&2
   exit 1
 fi
+if ! $cc $cflags -o "$tmp/host_unit" \
+    "$src/host_walk.c" "$proto/host_unit.c"; then
+  echo "FAIL: host walk unit checks do not compile with $cc" >&2
+  exit 1
+fi
+if ! "$tmp/host_unit"; then
+  echo "FAIL: host walk unit checks" >&2
+  exit 1
+fi
 if ! $cc $cflags $yyflags -o "$tmp/runner" \
     "$src"/core/*.c "$tmp/yyjson.o" \
     "$proto/fake_backend.c" "$proto/fake_clock.c" "$proto/runner.c" -lm; then
