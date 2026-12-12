@@ -14,6 +14,12 @@
 /* The environment overrides the core reads. */
 typedef struct core_env {
     double idle_unhide;     /* CU_MAVERICKS_UNHIDE_IDLE: seconds without a request before the host reappears */
+    /* The comma-separated lists, as malloc'd copies, or NULL when unset. */
+    char *apps;             /* CU_MAVERICKS_APPS: apps granted without asking */
+    char *deny;             /* CU_MAVERICKS_DENY: apps refused without asking */
+    char *grants;           /* CU_MAVERICKS_GRANTS: flags granted without asking */
+    bool approvals_off;     /* CU_MAVERICKS_APPROVALS=off: every app granted, nothing asked */
+    double approval_timeout;    /* CU_MAVERICKS_APPROVAL_TIMEOUT: seconds to wait for an answer */
 } core_env;
 
 /* Reads the overrides from the environment. False, with err set, when one

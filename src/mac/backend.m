@@ -56,6 +56,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 #include <objc/runtime.h>
@@ -1730,6 +1731,259 @@ bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err)
         }
         return true;
     }
+}
+
+/* ---- Apps by name, and their categories --------------------------------------
+   cu_resolve_app looks among the running apps, the .app bundles in the
+   folders src/core/apps.c lists for request_access's description
+   (/Applications, /Applications/Utilities and ~/Applications), and, for a
+   name with a dot, the app LaunchServices knows by that bundle id. Bundle
+   ids compare as LaunchServices compares them, without regard to case. */
+
+/* An app that a name could mean: its bundle id and the names people know
+   it by (a running app's localized name; a bundle's CFBundleDisplayName,
+   CFBundleName and file name). */
+typedef struct {
+    char *bundle_id;
+    char *names[3];
+    size_t nnames;
+} app_candidate;
+
+typedef struct {
+    app_candidate *items;
+    size_t n, cap;
+} app_candidates;
+
+/* A new candidate, or NULL when bid is empty; it takes bid. */
+static app_candidate *candidate_add(app_candidates *c, char *bid)
+{
+    app_candidate *a;
+    if (!*bid) {
+        free(bid);
+        return NULL;
+    }
+    if (c->n == c->cap) {
+        c->cap = c->cap ? c->cap * 2 : 64;
+        c->items = realloc(c->items, c->cap * sizeof *c->items);
+        if (!c->items) abort();
+    }
+    a = &c->items[c->n++];
+    a->bundle_id = bid;
+    a->nnames = 0;
+    return a;
+}
+
+/* Adds name (taken) unless it is empty. */
+static void candidate_name(app_candidate *a, char *name)
+{
+    if (*name && a->nnames < sizeof a->names / sizeof *a->names) a->names[a->nnames++] = name;
+    else free(name);
+}
+
+static void candidates_free(app_candidates *c)
+{
+    size_t i, k;
+    for (i = 0; i < c->n; i++) {
+        free(c->items[i].bundle_id);
+        for (k = 0; k < c->items[i].nnames; k++) free(c->items[i].names[k]);
+    }
+    free(c->items);
+}
+
+/* a, a running application with a bundle id, as a candidate. */
+OUT_OF_LINE static void candidate_running(id a, app_candidates *c)
+{
+    app_candidate *cand;
+    if (![a isKindOfClass:CLASS(NSRunningApplication)]) return;
+    cand = candidate_add(c, text_of([a bundleIdentifier], NULL));
+    if (cand) candidate_name(cand, text_of([a localizedName], NULL));
+}
+
+/* b, a bundle with an identifier, as a candidate known also by stem, its
+   file name without .app. */
+OUT_OF_LINE static void candidate_bundle(id b, id stem, app_candidates *c)
+{
+    app_candidate *cand;
+    if (![b isKindOfClass:CLASS(NSBundle)]) return;
+    cand = candidate_add(c, text_of([b bundleIdentifier], NULL));
+    if (!cand) return;
+    candidate_name(cand, text_of([b objectForInfoDictionaryKey:@"CFBundleDisplayName"], NULL));
+    candidate_name(cand, text_of([b objectForInfoDictionaryKey:@"CFBundleName"], NULL));
+    candidate_name(cand, text_of(stem, NULL));
+}
+
+/* The entry called f in folder dir, if it is an .app bundle. */
+OUT_OF_LINE static void candidate_entry(id dir, id f, app_candidates *c)
+{
+    if (![dir isKindOfClass:CLASS(NSString)] || ![f isKindOfClass:CLASS(NSString)]) return;
+    if (![f hasSuffix:@".app"]) return;
+    candidate_bundle([NSBundle bundleWithPath:[dir stringByAppendingPathComponent:f]],
+                     [f stringByDeletingPathExtension], c);
+}
+
+/* The .app bundles in the folder dir. */
+OUT_OF_LINE static void candidates_in(id dir, app_candidates *c)
+{
+    NSArray *names;
+    if (![dir isKindOfClass:CLASS(NSString)]) return;
+    names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
+    for (id f in names) candidate_entry(dir, f, c);
+}
+
+/* The .app bundles in home's Applications folder. */
+OUT_OF_LINE static void candidates_in_home(id home, app_candidates *c)
+{
+    if (![home isKindOfClass:CLASS(NSString)]) return;
+    candidates_in([home stringByAppendingPathComponent:@"Applications"], c);
+}
+
+/* The app LaunchServices knows by the bundle id bid, wherever it is, as a
+   candidate. */
+OUT_OF_LINE static void candidate_known(id bid, app_candidates *c)
+{
+    NSString *path;
+    if (![bid isKindOfClass:CLASS(NSString)]) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    path = [[NSWorkspace sharedWorkspace] absolutePathForAppBundleWithIdentifier:bid];
+#pragma clang diagnostic pop
+    if (path)
+        candidate_bundle([NSBundle bundleWithPath:path], [[path lastPathComponent] stringByDeletingPathExtension], c);
+}
+
+/* Adds the app to the matches unless its bundle id is there already. */
+static void match_add(cu_app_match **out, size_t *count, const app_candidate *a)
+{
+    size_t i;
+    for (i = 0; i < *count; i++)
+        if (strcasecmp((*out)[i].bundle_id, a->bundle_id) == 0) return;
+    *out = realloc(*out, (*count + 1) * sizeof **out);
+    if (!*out) abort();
+    (*out)[*count].bundle_id = xstrdup(a->bundle_id);
+    (*out)[*count].display_name = xstrdup(a->nnames ? a->names[0] : a->bundle_id);
+    (*count)++;
+}
+
+bool cu_resolve_app(const char *name, size_t len, cu_app_match **out, size_t *count, cu_error *err)
+{
+    @autoreleasepool {
+        app_candidates c = { NULL, 0, 0 };
+        char *want, *bid, *got;
+        size_t wlen, glen, i, k;
+        bool by_id = false;
+        (void)err;
+        *out = NULL;
+        *count = 0;
+        pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
+        for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) candidate_running(a, &c);
+        candidates_in(@"/Applications", &c);
+        candidates_in(@"/Applications/Utilities", &c);
+        candidates_in_home(NSHomeDirectory(), &c);
+        bid = xmalloc(len + 1);
+        memcpy(bid, name, len);
+        bid[len] = 0;
+        /* Not running and not in those folders, a bundle id may still be
+           one LaunchServices knows. */
+        if (memchr(name, '.', len)) candidate_known(ns_of(name, len), &c);
+        for (i = 0; i < c.n; i++)
+            if (strlen(c.items[i].bundle_id) == len && strcasecmp(c.items[i].bundle_id, bid) == 0) {
+                match_add(out, count, &c.items[i]);
+                by_id = true;
+                break;
+            }
+        free(bid);
+        if (!by_id) {
+            want = lowered(name, len, &wlen);
+            for (i = 0; i < c.n; i++)
+                for (k = 0; k < c.items[i].nnames; k++) {
+                    got = lowered(c.items[i].names[k], strlen(c.items[i].names[k]), &glen);
+                    if (same_text(want, wlen, got, glen)) match_add(out, count, &c.items[i]);
+                    free(got);
+                }
+            free(want);
+        }
+        candidates_free(&c);
+        return true;
+    }
+}
+
+/* Browsers by bundle id, besides whatever handles http and https; trading
+   platforms would go here too, but none is known on 10.9. */
+static const char *const VIEW_APPS[] = {
+    "com.apple.Safari", "org.mozilla.firefox", "org.mozilla.seamonkey", "com.google.Chrome",
+    "com.google.Chrome.canary", "org.chromium.Chromium", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+    "com.brave.Browser", "org.webkit.nightly.WebKit", "org.camino.Camino", "de.icab.iCab",
+    "com.omnigroup.OmniWeb5", NULL
+};
+
+/* Terminals and IDEs, which can run commands: the family terminals, the
+   upstream ones and Apple's, then the IDEs and programmers' editors. */
+static const char *const COMMAND_APPS[] = {
+    "dev.mavergreen.iterm2.app", "dev.mavergreen.wezterm", "dev.mavergreen.alacritty",
+    "com.apple.Terminal", "com.googlecode.iterm2", "com.github.wez.wezterm", "org.alacritty",
+    "net.kovidgoyal.kitty", "co.zeit.hyper", "org.x.X11", "org.macosforge.xquartz.X11",
+    "com.apple.dt.Xcode", "com.microsoft.VSCode", "com.sublimetext.2", "com.sublimetext.3",
+    "com.github.atom", "org.vim.MacVim", "org.gnu.Emacs", "com.barebones.bbedit",
+    "com.apple.ScriptEditor2", "com.apple.Automator", "org.eclipse.platform.ide",
+    "org.netbeans.ide", NULL
+};
+
+/* JetBrains' IDEs share a prefix. */
+static const char *const COMMAND_PREFIXES[] = { "com.jetbrains.", NULL };
+
+static bool in_list(const char *bundle_id, const char *const *list)
+{
+    size_t i;
+    for (i = 0; list[i]; i++)
+        if (strcasecmp(bundle_id, list[i]) == 0) return true;
+    return false;
+}
+
+static bool has_prefix(const char *bundle_id, const char *const *list)
+{
+    size_t i;
+    for (i = 0; list[i]; i++)
+        if (strncasecmp(bundle_id, list[i], strlen(list[i])) == 0) return true;
+    return false;
+}
+
+/* Whether LaunchServices knows the app as a handler of the URL scheme. */
+static bool handles_scheme(const char *bundle_id, CFStringRef scheme)
+{
+    CFArrayRef handlers = LSCopyAllHandlersForURLScheme(scheme);
+    CFIndex i, n;
+    bool found = false;
+    char *h;
+    if (!handlers) return false;
+    n = CFArrayGetCount(handlers);
+    for (i = 0; i < n && !found; i++) {
+        h = text_of_cf(CFArrayGetValueAtIndex(handlers, i), NULL);
+        found = strcasecmp(h, bundle_id) == 0;
+        free(h);
+    }
+    CFRelease(handlers);
+    return found;
+}
+
+/* A known terminal or IDE is click even when it also claims http, as
+   iTerm2 does: its category is what it is. Anything else that handles
+   http or https is a browser. */
+bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_error *err)
+{
+    (void)err;
+    *warnings = 0;
+    if (in_list(bundle_id, COMMAND_APPS) || has_prefix(bundle_id, COMMAND_PREFIXES)) {
+        *tier = CU_TIER_CLICK;
+        *warnings = CU_WARN_COMMANDS;
+    } else if (in_list(bundle_id, VIEW_APPS) || handles_scheme(bundle_id, CFSTR("http")) ||
+               handles_scheme(bundle_id, CFSTR("https"))) {
+        *tier = CU_TIER_VIEW;
+    } else {
+        *tier = CU_TIER_FULL;
+        if (strcasecmp(bundle_id, "com.apple.finder") == 0) *warnings = CU_WARN_FILES;
+        else if (strcasecmp(bundle_id, "com.apple.systempreferences") == 0) *warnings = CU_WARN_SETTINGS;
+    }
+    return true;
 }
 
 /* ---- Clipboard and waiting -------------------------------------------------- */

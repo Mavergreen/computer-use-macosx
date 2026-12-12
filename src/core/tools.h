@@ -42,6 +42,8 @@ typedef struct {
     const char *host_reason;    /* ... and, with none, this (or NULL) */
     bool notice_due;            /* a guard found no host during this call */
     bool notice_given;          /* a reply has said so */
+    char *client_name;          /* clientInfo.name at initialize, or "unknown client" (malloc'd) */
+    bool client_elicits;        /* initialize announced capabilities.elicitation */
 } core_session;
 
 extern core_session g_session;

@@ -50,6 +50,7 @@ add_executable(computer-use-macosx
   src/core/capture.c
   src/core/coords.c
   src/core/core.c
+  src/core/grants.c
   src/core/text.c
   src/core/tools.c
   src/host_walk.c

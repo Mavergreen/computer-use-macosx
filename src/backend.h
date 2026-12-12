@@ -127,6 +127,21 @@ bool cu_list_window_locations(const char *const *bundle_ids, size_t n,
                               cu_window **out, size_t *count, cu_error *err);
 bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err);
 
+/* What a granted app may be sent: view, no input; click, the pointer;
+   full, the keyboard too. */
+typedef enum { CU_TIER_VIEW, CU_TIER_CLICK, CU_TIER_FULL } cu_tier;
+/* Why a person should think twice about granting an app: it can run
+   commands, touch any file, or change system settings. */
+enum { CU_WARN_COMMANDS = 1, CU_WARN_FILES = 2, CU_WARN_SETTINGS = 4 };
+typedef struct { char *bundle_id; char *display_name; } cu_app_match;
+/* Every app the name could mean: an exact bundle id match alone if there is
+   one, else case-insensitive display-name matches among running and
+   installed apps. *count 0: no such app. */
+bool cu_resolve_app(const char *name, size_t len, cu_app_match **out, size_t *count, cu_error *err);
+/* The app's category: its tier (the most it may ever be granted) and its
+   warnings, a mask of CU_WARN_*. */
+bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_error *err);
+
 bool cu_read_clipboard(char **text, size_t *len, cu_error *err);
 bool cu_write_clipboard(const char *text, size_t len, cu_error *err);
 bool cu_wait(int64_t ms, cu_error *err);

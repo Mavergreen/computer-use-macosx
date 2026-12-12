@@ -6,6 +6,8 @@
    results are JSON; each converts to the call's typed result, and one that
    cannot is a load error. read_clipboard with nothing canned returns the
    last text written, and wait and hold_key advance the virtual clock.
+   resolve_app's default, null, is a rule rather than a result: see
+   conv_matches.
 
    The clock half of sys.h is fake_clock.c. */
 
@@ -348,6 +350,90 @@ static bool conv_image(yyjson_val *v, cu_image *im, cu_error *err)
            get_int(v, "height", &im->height, w, err) && get_str(v, "base64", &im->base64, w, err);
 }
 
+/* resolve_app's result: a list of {"bundleId", "displayName"}, or null for
+   the rule of a scenario that scripts nothing (ruling R1): a name with a
+   dot is its own bundle id, and any other name is com.apple.NAME. */
+static bool conv_match(yyjson_val *v, cu_app_match *m, const char *what, cu_error *err)
+{
+    static const char *const keys[] = { "bundleId", "displayName", NULL };
+    m->bundle_id = m->display_name = NULL;
+    if (only_keys(v, keys, what, err) && get_str(v, "bundleId", &m->bundle_id, what, err) &&
+        get_str(v, "displayName", &m->display_name, what, err))
+        return true;
+    free(m->bundle_id);
+    free(m->display_name);
+    return false;
+}
+
+static void match_free(cu_app_match *m)
+{
+    free(m->bundle_id);
+    free(m->display_name);
+}
+
+CONV_LIST(conv_match_list, cu_app_match, conv_match, match_free)
+
+static bool conv_matches(yyjson_val *v, const char *name, size_t len, cu_app_match **out, size_t *count,
+                         cu_error *err)
+{
+    static const char prefix[] = "com.apple.";
+    if (!yyjson_is_null(v)) return conv_match_list(v, out, count, err);
+    if (!name) return true;    /* checking a result: null is the rule */
+    *out = malloc(sizeof **out);
+    if (!*out) abort();
+    if (memchr(name, '.', len)) {
+        (*out)->bundle_id = dup_n(name, len);
+    } else {
+        (*out)->bundle_id = malloc(sizeof prefix + len);
+        if (!(*out)->bundle_id) abort();
+        memcpy((*out)->bundle_id, prefix, sizeof prefix - 1);
+        memcpy((*out)->bundle_id + sizeof prefix - 1, name, len);
+        (*out)->bundle_id[sizeof prefix - 1 + len] = 0;
+    }
+    (*out)->display_name = dup_n(name, len);
+    *count = 1;
+    return true;
+}
+
+/* app_tier's result: {"tier": "view" | "click" | "full", "warnings":
+   ["commands" | "files" | "settings", ...]}; warnings may be left out. */
+static bool conv_tier(yyjson_val *v, cu_tier *tier, unsigned *warnings, cu_error *err)
+{
+    static const char *const keys[] = { "tier", "warnings", NULL };
+    static const char *const tiers[] = { "view", "click", "full" };
+    static const struct { const char *name; unsigned bit; } warns[] = {
+        { "commands", CU_WARN_COMMANDS }, { "files", CU_WARN_FILES }, { "settings", CU_WARN_SETTINGS }
+    };
+    yyjson_val *t, *w, *item;
+    yyjson_arr_iter it;
+    size_t i;
+    if (!only_keys(v, keys, "the result", err) || (t = field(v, "tier", "the result", err)) == NULL) return false;
+    for (i = 0; i < 3 && !(yyjson_is_str(t) && strcmp(yyjson_get_str(t), tiers[i]) == 0); i++)
+        ;
+    if (i == 3) {
+        cu_error_set(err, "the result's tier must be \"view\", \"click\" or \"full\"");
+        return false;
+    }
+    *tier = (cu_tier)i;
+    *warnings = 0;
+    w = yyjson_obj_get(v, "warnings");
+    if (w && !yyjson_is_arr(w)) {
+        cu_error_set(err, "the result's warnings must be a list");
+        return false;
+    }
+    yyjson_arr_iter_init(w, &it);
+    while ((item = yyjson_arr_iter_next(&it)) != NULL) {
+        for (i = 0; i < 3 && !(yyjson_is_str(item) && strcmp(yyjson_get_str(item), warns[i].name) == 0); i++)
+            ;
+        if (i == 3) {
+            cu_error_set(err, "the result's warnings must each be \"commands\", \"files\" or \"settings\"");
+            return false;
+        }
+        *warnings |= warns[i].bit;
+    }
+    return true;
+}
+
 /* ---- Checking a whole scenario at load ------------------------------------ */
 
 static bool check(const char *name, yyjson_val *v, cu_error *err)
@@ -414,6 +500,19 @@ static bool check(const char *name, yyjson_val *v, cu_error *err)
         for (i = 0; i < n; i++) window_free(&w[i]);
         free(w);
         return true;
+    }
+    if (strcmp(name, "resolve_app") == 0) {
+        cu_app_match *mm = NULL;
+        n = 0;
+        if (!conv_matches(v, NULL, 0, &mm, &n, err)) return false;
+        for (i = 0; i < n; i++) match_free(&mm[i]);
+        free(mm);
+        return true;
+    }
+    if (strcmp(name, "app_tier") == 0) {
+        cu_tier tier;
+        unsigned warnings;
+        return conv_tier(v, &tier, &warnings, err);
     }
     cu_error_set(err, "no such backend call");
     return false;
@@ -853,6 +952,26 @@ bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err)
     yyjson_val *v;
     bool canned;
     return take("list_running_applications", params(), &v, &canned, err) && conv_apps(v, out, count, err);
+}
+
+bool cu_resolve_app(const char *name, size_t len, cu_app_match **out, size_t *count, cu_error *err)
+{
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    p_strn(p, "name", name, len);
+    *out = NULL;
+    *count = 0;
+    return take("resolve_app", p, &v, &canned, err) && conv_matches(v, name, len, out, count, err);
+}
+
+bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_error *err)
+{
+    yyjson_mut_val *p = params();
+    yyjson_val *v;
+    bool canned;
+    p_str(p, "bundle_id", bundle_id);
+    return take("app_tier", p, &v, &canned, err) && conv_tier(v, tier, warnings, err);
 }
 
 bool cu_read_clipboard(char **text, size_t *len, cu_error *err)

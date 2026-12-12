@@ -54,4 +54,4 @@ if ! "$tmp/logic" "$repo/tests/backend/logic-expected.json"; then
   echo "FAIL: the backend's keyboard and scroll rules differ from tests/backend/logic-expected.json, or its events or hiding from logic_test.c's ($cc)" >&2
   exit 1
 fi
-echo "PASS: parse_modifiers, the key combos, the character keys, the scroll amounts and key's repeat match tests/backend/logic-expected.json, and the events of key, type, hold_key and a click match logic_test.c's, and hiding leaves an app the user hid alone ($cc)"
+echo "PASS: parse_modifiers, the key combos, the character keys, the scroll amounts and key's repeat match tests/backend/logic-expected.json, and the events of key, type, hold_key and a click match logic_test.c's, hiding leaves an app the user hid alone, and cu_app_tier gives the tiers and warnings logic_test.c lists ($cc)"

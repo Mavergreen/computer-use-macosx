@@ -1,4 +1,5 @@
 {
+ "app_tier": {"tier": "full", "warnings": []},
  "cursor_position": {"x": 0, "y": 0},
  "double_click": null,
  "frontmost_bundle": "com.apple.finder",
@@ -19,6 +20,7 @@
  "open_application": {"launched": true, "activated": true},
  "parse_modifiers": 0,
  "read_clipboard": "",
+ "resolve_app": null,
  "right_click": null,
  "screenshot": {"base64": "SU1H", "width": 1440, "height": 900, "displayId": 69731906, "originX": 0, "originY": 0, "displayWidth": 1440, "displayHeight": 900},
  "scroll_directional": null,

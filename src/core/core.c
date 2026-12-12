@@ -10,6 +10,7 @@
 #include "../sys.h"
 #include "args.h"
 #include "core.h"
+#include "grants.h"
 #include "text.h"
 #include "tools.h"
 
@@ -17,25 +18,62 @@
 
 core_session g_session;
 
+/* A malloc'd, NUL-terminated copy of n bytes. */
+static char *copy_of(const char *s, size_t n)
+{
+    char *c = malloc(n + 1);
+    if (!c) abort();
+    memcpy(c, s, n);
+    c[n] = 0;
+    return c;
+}
+
+/* A malloc'd copy of the variable, or NULL when it is unset. */
+static char *env_copy(const char *name)
+{
+    const char *v = getenv(name);
+    return v ? copy_of(v, strlen(v)) : NULL;
+}
+
 bool core_env_read(core_env *env, cu_error *err)
 {
     const char *idle = getenv("CU_MAVERICKS_UNHIDE_IDLE");
+    const char *timeout = getenv("CU_MAVERICKS_APPROVAL_TIMEOUT");
+    const char *approvals = getenv("CU_MAVERICKS_APPROVALS");
     if (!idle) idle = "30";
     if (!text_to_number(idle, strlen(idle), &env->idle_unhide)) {
         cu_error_set(err, "CU_MAVERICKS_UNHIDE_IDLE must be a number of seconds, not \"%s\"", idle);
         return false;
     }
+    if (!timeout) timeout = "120";
+    if (!text_to_number(timeout, strlen(timeout), &env->approval_timeout) || !isfinite(env->approval_timeout) ||
+        !(env->approval_timeout > 0)) {
+        cu_error_set(err, "CU_MAVERICKS_APPROVAL_TIMEOUT must be a positive number of seconds, not \"%s\"",
+                     timeout);
+        return false;
+    }
+    if (approvals && *approvals && strcmp(approvals, "off") != 0) {
+        cu_error_set(err, "CU_MAVERICKS_APPROVALS must be \"off\" or unset, not \"%s\"", approvals);
+        return false;
+    }
+    env->approvals_off = approvals && strcmp(approvals, "off") == 0;
+    env->apps = env_copy("CU_MAVERICKS_APPS");
+    env->deny = env_copy("CU_MAVERICKS_DENY");
+    env->grants = env_copy("CU_MAVERICKS_GRANTS");
     return true;
 }
 
 void core_init(const core_env *env)
 {
     cu_error err;
+    free(g_session.client_name);
     memset(&g_session, 0, sizeof g_session);
     g_session.idle_unhide = env->idle_unhide;
     g_session.last_activity = sys_now();
+    g_session.client_name = copy_of("unknown client", strlen("unknown client"));
     /* The hosts are found at startup too; the backend logs what it found. */
     if (!hosts_refresh(&err)) sys_log("finding the host apps failed: %s", err.text);
+    grants_init(env);
     tools_init();
 }
 
@@ -342,6 +380,32 @@ static char *shown(yyjson_val *v)
     return s;
 }
 
+/* Who the client is and what it can do, from initialize: kept for later
+   (the desktop lock names the client; approvals ask through elicitation
+   when it is announced), and logged as
+   "client NAME VERSION capabilities JSON". */
+static void note_client(yyjson_val *params)
+{
+    yyjson_val *info = arg_get(params, "clientInfo"), *name = arg_get(info, "name"),
+               *version = arg_get(info, "version"), *caps = arg_get(params, "capabilities");
+    const char *n = "unknown client", *v = "unknown";
+    size_t nlen = strlen(n), vlen = strlen(v);
+    char *caps_text = caps ? yyjson_val_write(caps, YYJSON_WRITE_ALLOW_INF_AND_NAN, NULL) : NULL;
+    if (yyjson_is_str(name)) {
+        n = yyjson_get_str(name);
+        nlen = yyjson_get_len(name);
+    }
+    if (yyjson_is_str(version)) {
+        v = yyjson_get_str(version);
+        vlen = yyjson_get_len(version);
+    }
+    free(g_session.client_name);
+    g_session.client_name = copy_of(n, nlen);
+    g_session.client_elicits = yyjson_is_obj(arg_get(caps, "elicitation"));
+    sys_log("client %.*s %.*s capabilities %s", (int)nlen, n, (int)vlen, v, caps_text ? caps_text : "{}");
+    free(caps_text);
+}
+
 static void initialize(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *params)
 {
     yyjson_val *pv = arg_get(params, "protocolVersion");
@@ -422,6 +486,7 @@ void core_handle_line(const char *line, size_t len)
     doc = yyjson_mut_doc_new(NULL);
     if (!doc) abort();
     if (is(method, "initialize")) {
+        note_client(params);
         initialize(doc, reply(doc, id), params);
         send(doc, id);
     } else if (is(method, "notifications/initialized")) {

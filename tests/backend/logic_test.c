@@ -16,7 +16,11 @@
    CU_BACKEND_RECORD_EVENTS, which hands each event to
    backend_record_event below in place of posting it, and asks
    backend_fake_app and backend_fake_hide below in place of the workspace,
-   so that hiding the host is checked without touching a real app. */
+   so that hiding the host is checked without touching a real app.
+
+   And it checks cu_app_tier's tier and warnings for the family terminals,
+   Xcode, Safari, TextEdit, Finder and System Preferences, which reads only
+   LaunchServices. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -336,6 +340,46 @@ static void check_hide(void)
     unsetenv("CU_MAVERICKS_HOST");
 }
 
+/* Each app's tier and warnings, as the spec's categories give them. */
+static void check_tiers(void)
+{
+    static const struct {
+        const char *bundle_id;
+        cu_tier tier;
+        unsigned warnings;
+    } cases[] = {
+        { "dev.mavergreen.iterm2.app", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "dev.mavergreen.wezterm", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "dev.mavergreen.alacritty", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "com.apple.Terminal", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "com.googlecode.iterm2", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "com.github.wez.wezterm", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "org.alacritty", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "com.apple.dt.Xcode", CU_TIER_CLICK, CU_WARN_COMMANDS },
+        { "com.apple.Safari", CU_TIER_VIEW, 0 },
+        { "com.apple.TextEdit", CU_TIER_FULL, 0 },
+        { "com.apple.finder", CU_TIER_FULL, CU_WARN_FILES },
+        { "com.apple.systempreferences", CU_TIER_FULL, CU_WARN_SETTINGS },
+    };
+    static const char *const names[] = { "view", "click", "full" };
+    cu_error err = { { 0 } };
+    cu_tier tier;
+    unsigned warnings;
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        bool ok = cu_app_tier(cases[i].bundle_id, &tier, &warnings, &err);
+        checks++;
+        if (!ok) {
+            failures++;
+            fprintf(stderr, "FAIL tier: %s: the call failed: %s\n", cases[i].bundle_id, err.text);
+        } else if (tier != cases[i].tier || warnings != cases[i].warnings) {
+            failures++;
+            fprintf(stderr, "FAIL tier: %s: got %s with warnings %u, want %s with warnings %u\n",
+                    cases[i].bundle_id, names[tier], warnings, names[cases[i].tier], cases[i].warnings);
+        }
+    }
+}
+
 static uint64_t want_uint(yyjson_val *want) { return yyjson_get_uint(yyjson_obj_get(want, "ok")); }
 
 static void check_parse_modifiers(yyjson_val *cases)
@@ -502,6 +546,7 @@ int main(int argc, char **argv)
     check_repeat(yyjson_obj_get(want, "repeat"));
     check_events();
     check_hide();
+    check_tiers();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

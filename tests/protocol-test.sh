@@ -101,6 +101,16 @@ if ! "$tmp/host_unit"; then
   echo "FAIL: host walk unit checks" >&2
   exit 1
 fi
+# spec: 2026-12-12-app-approvals Task 2: the grant table as the environment seeds it, over the fake backend's scripted names and tiers
+if ! $cc $cflags $yyflags -o "$tmp/grants_unit" \
+    "$src"/core/*.c "$tmp/yyjson.o" "$proto/fake_backend.c" "$proto/grants_unit.c" -lm; then
+  echo "FAIL: grants unit checks do not compile with $cc" >&2
+  exit 1
+fi
+if ! "$tmp/grants_unit" "$proto/defaults.json"; then
+  echo "FAIL: grants unit checks ($cc)" >&2
+  exit 1
+fi
 if ! $cc $cflags $yyflags -o "$tmp/runner" \
     "$src"/core/*.c "$tmp/yyjson.o" \
     "$proto/fake_backend.c" "$proto/fake_clock.c" "$proto/runner.c" -lm; then
@@ -194,6 +204,14 @@ for s in "$proto"/scenarios/*.json; do
   live_count=$((live_count + 1))
 done
 
+# spec: 2026-12-12-app-approvals Task 2 Step 3: initialize logs the client's name, version and capabilities
+s="$proto/scenarios/client-capabilities.json"
+rm -f "$tmp/log"
+"$tmp/runner" --input-lines "$s" | CU_RUNNER_LOG="$tmp/log" live "$s" > "$tmp/out" 2> "$tmp/err" ||
+  live_fail "client-capabilities: exit status $?"
+grep -Fqx 'client Codex 1.2 capabilities {"elicitation":{}}' "$tmp/log" ||
+  { sed 's/^/  log: /' "$tmp/log" >&2 || :; live_fail "client-capabilities: no client line in the log"; }
+
 s="$proto/scenarios/framing.json"
 e="$proto/expected/framing.json"
 "$tmp/runner" --input-lines "$s" > "$tmp/lines"
@@ -264,4 +282,4 @@ unset CU_MAVERICKS_UNHIDE_IDLE
 [ "$rc" -eq 0 ] || live_fail "idle: exit status $rc"
 [ $(grep -c '^\["unhide_host",' "$tmp/err") -eq 1 ] || live_fail "idle: unhide_host called again at EOF"
 "$tmp/runner" --check-calls "$e" "$tmp/err" || live_fail "idle: backend calls differ"
-echo "PASS: live stdin loop: $live_count scenarios without idle or host markers, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch and idle unhide ($cc)"
+echo "PASS: live stdin loop: $live_count scenarios without idle or host markers, the client log line, framing, SIGTERM, SIGHUP, SIGINT, SIGTERM during a batch and idle unhide ($cc)"

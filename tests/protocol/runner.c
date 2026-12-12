@@ -75,7 +75,8 @@
    fake_clock.c. It runs the core under loop_posix_run on fd 0 and the real
    clock, over the scenario's fake backend, writing replies to stdout and
    each backend call to stderr as it is made. The scenario's env is set over the inherited
-   environment.
+   environment. Its log lines go to the file named by CU_RUNNER_LOG, when
+   that is set; the replay's log (fake_clock.c) is dropped.
 
    The scenario files spell a raw input byte 0x80..0xFF as U+DC80..U+DCFF,
    and other text as UTF-16, so they hold lone surrogates, which JSON
@@ -90,6 +91,7 @@
 
 #include <errno.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -168,7 +170,20 @@ void sys_sleep(double seconds)
     while (nanosleep(&req, &rem) != 0 && errno == EINTR && !sys_stopping()) req = rem;
 }
 
-void sys_log(const char *fmt, ...) { (void)fmt; }
+/* Each log line goes to the file CU_RUNNER_LOG names, when it is set, so
+   protocol-test.sh can check what the core logged; otherwise nowhere. */
+void sys_log(const char *fmt, ...)
+{
+    const char *path = getenv("CU_RUNNER_LOG");
+    FILE *f;
+    va_list ap;
+    if (!path || !*path || (f = fopen(path, "a")) == NULL) return;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
 #endif
 
 static char *read_file(const char *path, size_t *n)

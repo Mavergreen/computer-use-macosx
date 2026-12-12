@@ -1,0 +1,10 @@
+{
+"host_bundle": null,
+"env": {},
+"listdir": {},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}"
+],
+"exemptions": ["Log file: the client line (client NAME VERSION capabilities JSON) is the engine's own; protocol-test.sh checks it in a live run."]
+}

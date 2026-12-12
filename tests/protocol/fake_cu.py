@@ -244,3 +244,16 @@ def wait(ms):
     r = _call("wait", locals())
     advance(max(0, int(ms)) / 1000.0)
     return _default("wait", r)
+
+
+# The app-approval calls of the native engine's backend (src/backend.h's
+# cu_resolve_app and cu_app_tier). The Python engine never calls them; they
+# are here so that the names in defaults.json and the recordings' calls stay
+# the same in both fakes.
+
+def resolve_app(name):
+    return _default("resolve_app", _call("resolve_app", locals()))
+
+
+def app_tier(bundle_id):
+    return _default("app_tier", _call("app_tier", locals()))
