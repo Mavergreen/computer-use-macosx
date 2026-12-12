@@ -37,9 +37,24 @@ maps the mouse_move target to and back.
 
 TextEdit plays the hosting terminal (CU_MAVERICKS_HOST for the native
 engine, __CFBundleIdentifier for Python's). Stickies is the
-target app. Both must not be running at the start; both are quit without
-saving at the end, Stickies' database is put back as it was, and the
-clipboard's text is restored.
+target app, granted through CU_MAVERICKS_APPS (and the clipboard flags
+through CU_MAVERICKS_GRANTS), which the caller sets, so that no run waits on
+the approval panel. A run in the scenario may set more of the server's
+environment with "env". The last run asks for TextEdit with no host, and
+answers the panel as the person would: it finds the panel (a window of the
+server's process titled PANEL_TITLE) and posts a click on "Allow for this
+session" from this process, through CGEventPost, never through the server. It
+then checks, without recording anything, that typing into Safari (granted
+view-only through "env") is refused, that Preview, which nothing granted, is
+hidden for a screenshot and shown again when idle, and that the panel is in
+no screenshot. These steps raise CheckFailed, which stops the run like
+NotReady. TextEdit, Stickies, Safari and Preview must not be running at the
+start; all are quit without saving at the end, Stickies' database is put back
+as it was, and the clipboard's text is restored.
+
+The notes "N other apps not granted for this session are hidden." in a
+screenshot's reply are left out of the transcript: the count depends on what
+else is running.
 
 With CU_PARITY_SHOTS=DIR, the first screenshot is saved as DIR/first.jpg,
 a `screencapture -x` taken right after it as DIR/screen.png, and each
@@ -86,7 +101,19 @@ REPLY_TIMEOUT = 30
 CALL_TIMEOUT = 20
 RUN_DEADLINE = 300
 READY_WAIT = 3
-BUNDLES = {"TextEdit": "com.apple.TextEdit", "Stickies": "com.apple.Stickies"}
+BUNDLES = {"TextEdit": "com.apple.TextEdit", "Stickies": "com.apple.Stickies",
+           "Safari": "com.apple.Safari", "Preview": "com.apple.Preview"}
+APPS = ("TextEdit", "Stickies", "Safari", "Preview")
+# The panel's title, in src/mac/backend.m's alloc_panel.
+PANEL_TITLE = u"Approve apps for this session"
+# "Allow for this session" is 180 x 32 points at the panel's bottom right,
+# PANEL_MARGIN - 6 = 14 points in from the right and up from the bottom
+# (src/mac/backend.m's new_panel), so its centre is 104 points from the
+# window's right edge and 30 from its bottom edge, whatever the title bar.
+ALLOW_FROM_RIGHT = 104
+ALLOW_FROM_BOTTOM = 30
+PANEL_WAIT = 15
+OTHERS_HIDDEN = re.compile(u"^\\d+ other apps? not granted for this session (is|are) hidden\\.$")
 INPUT_TOOLS = frozenset([
     "key", "type", "hold_key", "computer_batch", "left_click", "right_click",
     "middle_click", "double_click", "triple_click", "left_click_drag",
@@ -97,12 +124,21 @@ NON_INPUT_TOOLS = frozenset([
     "request_access", "screenshot", "zoom", "mouse_move", "open_application",
     "switch_display", "list_granted_applications", "read_clipboard",
     "write_clipboard", "wait", "cursor_position"])
+# Steps that call a tool: "call" records the reply; "expect_call" and
+# "call_via_panel" check it (step[3]: {"isError": bool, "contains": [...],
+# "absent": [...]}) and record nothing; "call_via_panel" clicks the panel
+# between the request and the reply.
+CALL_STEPS = frozenset(["call", "expect_call", "call_via_panel"])
 TOOLS_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "core", "tools.c")
 MODIFIER_MASK = 0x20000 | 0x40000 | 0x80000 | 0x100000
 
 
 class NotReady(Exception):
     """The desktop is not in a state the scenario may post input to."""
+
+
+class CheckFailed(Exception):
+    """A check of the approvals run did not hold."""
 
 
 class Interrupted(Exception):
@@ -249,6 +285,54 @@ def owners_at(x, y):
     return [w[0] for w in windows() if w[1] <= x < w[1] + w[3] and w[2] <= y < w[2] + w[4]]
 
 
+def window_owned_by(pid, title):
+    """The (x, y, w, h) of an on-screen window of process PID titled TITLE,
+    at any layer, or None."""
+    import Quartz
+    for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly,
+                                               Quartz.kCGNullWindowID) or []:
+        if int(w.get("kCGWindowOwnerPID", -1)) == pid and w.get("kCGWindowName") == title:
+            b = w.get("kCGWindowBounds") or {}
+            return (int(b.get("X", 0)), int(b.get("Y", 0)), int(b.get("Width", 0)), int(b.get("Height", 0)))
+    return None
+
+
+def click_at(x, y):
+    """Move the pointer to (x, y) and click it, as a person would: events
+    posted from this process to the HID tap."""
+    import Quartz
+    point = (x, y)
+    for kind in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        event = Quartz.CGEventCreateMouseEvent(None, kind, point, Quartz.kCGMouseButtonLeft)
+        if kind != Quartz.kCGEventMouseMoved:
+            Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        pause(0.1)
+
+
+def click_allow(pid, wait=PANEL_WAIT, find=None, click=None, sleep=None, flags=None):
+    """Wait up to WAIT seconds for the approval panel of process PID, then
+    click "Allow for this session". Raises CheckFailed when it never shows or
+    a modifier is down. The readers default to the live desktop."""
+    find = find or window_owned_by
+    click = click or click_at
+    sleep = sleep or pause
+    flags = flags or modifier_flags
+    deadline = time.time() + wait
+    while True:
+        box = find(pid, PANEL_TITLE)
+        if box:
+            break
+        if time.time() >= deadline:
+            raise CheckFailed("the approval panel did not show within {0}s".format(wait))
+        sleep(0.2)
+    sleep(0.3)
+    box = find(pid, PANEL_TITLE) or box
+    if flags() & MODIFIER_MASK:
+        raise CheckFailed("a modifier key is down; not clicking the panel")
+    click(box[0] + box[2] - ALLOW_FROM_RIGHT, box[1] + box[3] - ALLOW_FROM_BOTTOM)
+
+
 def frontmost_bundle():
     return osa('tell application "System Events" to get bundle identifier of '
                'first process whose frontmost is true')
@@ -283,7 +367,7 @@ def unclassified_tools(scenario):
     before them."""
     known = INPUT_TOOLS | NON_INPUT_TOOLS
     return sorted(set(step[1] for part in scenario["runs"] for step in part["steps"]
-                      if step[0] == "call" and step[1] not in known))
+                      if step[0] in CALL_STEPS and step[1] not in known))
 
 
 def engine_tools(path=TOOLS_C):
@@ -335,6 +419,11 @@ def jpeg_size(data, work):
     w = int(re.search(r"pixelWidth: (\d+)", out).group(1))
     h = int(re.search(r"pixelHeight: (\d+)", out).group(1))
     return w, h
+
+
+def _others_note(item):
+    return (isinstance(item, dict) and item.get("type") == "text" and
+            isinstance(item.get("text"), basestring) and bool(OTHERS_HIDDEN.match(item["text"])))
 
 
 def flat(v):
@@ -421,7 +510,7 @@ class Normalizer(object):
                 return dict(v, data={"jpeg": True, "size": size})
             return dict((k, self.value(x)) for k, x in v.items())
         if isinstance(v, list):
-            return [self.value(x) for x in v]
+            return [self.value(x) for x in v if not _others_note(x)]
         if isinstance(v, basestring):
             return self.text(v)
         return v
@@ -461,15 +550,21 @@ class Server(object):
         line, self.buf = self.buf.split(b"\n", 1)
         return json.loads(line)
 
-    def request(self, method, params=None):
+    def begin(self, method, params=None):
         self.next_id += 1
         msg = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
         if params is not None:
             msg["params"] = params
         self.send(msg)
+        return self.next_id
+
+    def finish(self, want):
         got = self.reply()
-        assert got.get("id") == self.next_id, got
+        assert got.get("id") == want, got
         return got
+
+    def request(self, method, params=None):
+        return self.finish(self.begin(method, params))
 
     def handshake(self):
         hello = self.request("initialize", {
@@ -492,6 +587,36 @@ class Server(object):
         if self.child.poll() is None:
             self.child.kill()
             self.child.wait()
+
+
+def png_file(side=64):
+    """A small grey PNG, for Preview to show."""
+    import zlib
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xffffffff)
+    rows = b"".join(b"\x00" + b"\x80" * side for _ in range(side))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def check_reply(step, got):
+    """Check an expect_call or call_via_panel reply against step[3]."""
+    want = step[3]
+    result = got.get("result") if isinstance(got, dict) else None
+    if not isinstance(result, dict):
+        raise CheckFailed("{0}: a JSON-RPC error or no result: {1}".format(step[1], json.dumps(got)[:300]))
+    if bool(result.get("isError")) != bool(want.get("isError", False)):
+        raise CheckFailed("{0}: isError is {1}: {2}".format(step[1], result.get("isError"),
+                                                          json.dumps(got)[:300]))
+    text = u"\n".join(i.get("text") or u"" for i in result.get("content") or [] if isinstance(i, dict))
+    for needed in want.get("contains", []):
+        if needed not in text:
+            raise CheckFailed("{0}: the reply lacks {1!r}: {2}".format(step[1], needed, text[:300]))
+    for banned in want.get("absent", []):
+        if banned in text:
+            raise CheckFailed("{0}: the reply has {1!r}: {2}".format(step[1], banned, text[:300]))
 
 
 def placed_step(geo, record, found=None):
@@ -525,7 +650,10 @@ def run(executable, scenario, work, shots, transcript):
               "-ApplePersistenceIgnoreState", "YES"])
         record("TextEdit visible before the server starts", wait_visible("TextEdit", "true", 15))
         for part in scenario["runs"]:
-            server = Server(executable, work, env,
+            run_env = dict(env)
+            for k, v in (part.get("env") or {}).items():
+                run_env[str(k)] = str(v)
+            server = Server(executable, work, run_env,
                             os.path.join(work, "server-{0}.stderr".format(len(servers) + 1)))
             servers.append(server)
             for line in server.handshake():
@@ -534,13 +662,18 @@ def run(executable, scenario, work, shots, transcript):
                 stop()
                 kind = step[0]
                 print("drive.py:", json.dumps(step)[:80], file=sys.stderr)
-                if kind == "call":
+                if kind in CALL_STEPS:
                     if step[1] == "open_application":
                         target = BUNDLES.get(step[2].get("app"), step[2].get("app"))
                     elif step[1] in INPUT_TOOLS:
                         desktop_ready(target)
                     args = geo.resolve(step[2])
-                    got = server.request("tools/call", {"name": step[1], "arguments": args})
+                    if kind == "call_via_panel":
+                        asked = server.begin("tools/call", {"name": step[1], "arguments": args})
+                        click_allow(server.child.pid)
+                        got = server.finish(asked)
+                    else:
+                        got = server.request("tools/call", {"name": step[1], "arguments": args})
                     images_before = len(norm.images)
                     text = json.dumps(got)
                     tmpjpegs.extend(TMPJPEG.findall(text))
@@ -560,12 +693,39 @@ def run(executable, scenario, work, shots, transcript):
                             same = False
                         if same:
                             content[0]["text"] = u"the mouse_move target, mapped to the screen and back"
+                    if kind != "call":
+                        check_reply(step, got)
+                        continue
                     record("call " + step[1], got)
                     if shots and images_before == 0 and norm.images:
                         with open(os.path.join(shots, "first.jpg"), "wb") as f:
                             f.write(norm.images[0])
                         call(["screencapture", "-x", "-t", "png",
                               os.path.join(shots, "screen.png")])
+                elif kind == "expect_visible":
+                    got = wait_visible(step[1], step[2], step[3])
+                    if got != step[2]:
+                        raise CheckFailed("{0} visible is {1}, expected {2}".format(step[1], got, step[2]))
+                elif kind == "expect_frontmost":
+                    deadline = time.time() + step[2]
+                    while frontmost() != step[1] and time.time() < deadline:
+                        pause(0.25)
+                    if frontmost() != step[1]:
+                        raise CheckFailed("{0} did not come to the front".format(step[1]))
+                elif kind == "no_window_of":
+                    found = [w for w in windows() if w[0] == step[1]]
+                    if found:
+                        raise CheckFailed("{0} has a window on screen: {1}".format(step[1], found))
+                elif kind == "no_panel":
+                    if window_owned_by(server.child.pid, PANEL_TITLE):
+                        raise CheckFailed("the approval panel is on screen")
+                elif kind == "open_preview":
+                    image = os.path.join(work, "preview.png")
+                    with open(image, "wb") as f:
+                        f.write(png_file())
+                    call(["open", "-g", "-a", "Preview", image])
+                    if wait_visible("Preview", "true", 15) != "true":
+                        raise CheckFailed("Preview did not open a window")
                 elif kind == "place_host_over_stickies":
                     placed_step(geo, record)
                 elif kind == "owners_at_point":
@@ -854,8 +1014,53 @@ def self_test_ready():
               "unknown {1}".format(sorted(engine - INPUT_TOOLS - NON_INPUT_TOOLS),
                                    sorted((INPUT_TOOLS | NON_INPUT_TOOLS) - engine)), file=sys.stderr)
         bad += 1
+    # the panel click and the checks of the approvals run, with faked readers
+    clicks = []
+    try:
+        click_allow(7, find=lambda pid, title: (100, 200, 460, 300) if (pid, title) == (7, PANEL_TITLE) else None,
+                    click=lambda x, y: clicks.append((x, y)), sleep=lambda _s: None, flags=lambda: 0)
+    except CheckFailed as e:
+        print("FAIL: the panel click: {0}".format(e), file=sys.stderr)
+        bad += 1
+    if clicks != [(100 + 460 - ALLOW_FROM_RIGHT, 200 + 300 - ALLOW_FROM_BOTTOM)]:
+        print("FAIL: the panel click went to {0!r}".format(clicks), file=sys.stderr)
+        bad += 1
+    for name, kwargs in (("no panel", {"find": lambda pid, title: None, "wait": 0}),
+                         ("a modifier down", {"find": lambda pid, title: (0, 0, 460, 300), "flags": lambda: 0x100000})):
+        clicks = []
+        try:
+            click_allow(7, click=lambda x, y: clicks.append((x, y)), sleep=lambda _s: None, **kwargs)
+            print("FAIL: click_allow with {0} did not stop".format(name), file=sys.stderr)
+            bad += 1
+        except CheckFailed:
+            if clicks:
+                print("FAIL: click_allow with {0} clicked".format(name), file=sys.stderr)
+                bad += 1
+    reply = {"result": {"isError": True, "content": [{"type": "text", "text": u"Safari is granted view-only"}]}}
+    for name, step, got, passes in (
+            ("an expected refusal", ["expect_call", "type", {}, {"isError": True, "contains": ["view-only"]}], reply, True),
+            ("a reply that was not a refusal", ["expect_call", "type", {}, {"contains": ["view-only"]}], reply, False),
+            ("a missing text", ["expect_call", "type", {}, {"isError": True, "contains": ["click-only"]}], reply, False),
+            ("a banned text", ["expect_call", "type", {}, {"isError": True, "absent": ["Safari"]}], reply, False),
+            ("an RPC error", ["expect_call", "type", {}, {}], {"error": {"message": "x"}}, False)):
+        try:
+            check_reply(step, got)
+            held = True
+        except CheckFailed:
+            held = False
+        if held != passes:
+            print("FAIL: check_reply for {0}".format(name), file=sys.stderr)
+            bad += 1
+    note = {"type": "text", "text": u"2 other apps not granted for this session are hidden."}
+    if Normalizer("").value({"content": [note, {"type": "text", "text": u"kept"}]}) != \
+            {"content": [{"type": "text", "text": u"kept"}]}:
+        print("FAIL: the others-hidden note stays in the transcript", file=sys.stderr)
+        bad += 1
+    if unclassified_tools({"runs": [{"steps": [["call_via_panel", "new_tool", {}, {}]]}]}) != ["new_tool"]:
+        print("FAIL: an unclassified tool in a panel step is not reported", file=sys.stderr)
+        bad += 1
     print("{0}: drive.py readiness self-test ({1} cases)".format(
-        "FAIL" if bad else "PASS", len(cases) + 5))
+        "FAIL" if bad else "PASS", len(cases) + 5 + 11))
     return 1 if bad else 0
 
 
@@ -953,7 +1158,7 @@ def drive(argv):
         print("FAIL: the scenario calls tools drive.py has not classified as input or not: "
               + ", ".join(unknown), file=sys.stderr)
         return 1
-    for app in ("TextEdit", "Stickies"):
+    for app in APPS:
         if running(app):
             print("drive.py: {0} is running; quit it first".format(app), file=sys.stderr)
             return 77
@@ -970,12 +1175,12 @@ def drive(argv):
             shutil.copy2(STICKIES_DB, stickies_backup)
         try:
             run(executable, scenario, work, shots, transcript)
-        except NotReady as e:
+        except (NotReady, CheckFailed) as e:
             not_ready = e
     finally:
         tearing_down()
-        quit_app("Stickies")
-        quit_app("TextEdit")
+        for app in APPS:
+            quit_app(app)
         if stickies_backup:
             shutil.copy2(stickies_backup, STICKIES_DB)
         elif os.path.exists(STICKIES_DB):

@@ -25,6 +25,8 @@
 #define APPROVALS_OFF_NOTICE \
     "App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden."
 
+/* "view", "click" or "full". */
+const char *approval_tier_name(cu_tier tier);
 /* Run from core_init: forgets any approval, and sets the timeout in
    seconds. */
 void approval_init(double timeout);

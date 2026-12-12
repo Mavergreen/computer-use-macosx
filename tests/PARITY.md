@@ -16,14 +16,22 @@ drifted, and ignores the annotations described below.
   spelled as Python spelled it (`1e+20`) and a number beyond a double as
   `Infinity` (`ids`); which requests
   get replies; and the error codes.
-- `tools/list`: tool names, descriptions and input schemas.
+- `tools/list`: tool names and input schemas, and the descriptions of the
+  tools approvals did not change. The descriptions of `request_access`,
+  `screenshot`, the pointer and keyboard tools, `computer_batch`,
+  `open_application` and `list_granted_applications` now say what approvals
+  do (see "Re-expected recordings").
 - Successful tool results: text, image content, and their order, including
-  batch summaries and notes about the display and the hidden host.
+  batch summaries and notes about the display and the hidden host. Not
+  `request_access`'s, nor `list_granted_applications`', which now report the
+  real grants.
 - That a failed call is reported, and how: a tool error result
   (`isError: true`) or a JSON-RPC error.
 - Desktop effects: what each tool does on screen, to the keyboard, the mouse,
   the clipboard and other apps, including the host hide and unhide, the idle
-  unhide, the frontmost-app guard and the pointer guard.
+  unhide. The frontmost-app guard and the pointer guard still refuse the
+  host with Python's wording; they now also refuse an app that is not
+  granted, or granted below the action's tier.
 - The environment overrides, the log file, the signal behavior (SIGTERM,
   SIGHUP and SIGINT unhide and exit 0), and the exit status on stdin EOF.
 
@@ -177,6 +185,24 @@ re-expected it. The departures are:
   `simple-tools`, `tools-basic`, `unicode`, which now set
   `CU_MAVERICKS_APPS`, and `tools-basic` `CU_MAVERICKS_GRANTS`, so that
   nothing is asked).
+- `tools/list`'s descriptions no longer say that screenshots are not
+  filtered or that every app is granted, and no longer promise an allowlist
+  that is only the host terminal. `request_access` says the person is
+  asked, in the client and on the desktop, that the first answer wins, and
+  what the tiers are; the pointer tools say the frontmost app and the app
+  under the point need a tier that allows clicking; `type`, `key` and
+  `hold_key` say full; `screenshot` says that every app not granted is
+  hidden; and each says what `CU_MAVERICKS_APPROVALS=off` changes where it
+  does. The input schemas are unchanged. `handshake` (`--tools-list`),
+  `simple-tools`, `tools-basic`, `tools-list-nonascii-app`,
+  `tools-list-rawbyte-app` and `listdir-rawbytes` are re-expected, with
+  Python's recording under `recorded`.
+- `list_granted_applications` reports `grants_list` at each app's tier,
+  with the flags granted and `"screenshotFiltering": "hide"`, and a note
+  that says so; the host is left out. With approvals off it still lists
+  every running app at full with all flags, but says `"none"` and gives the
+  approvals-off notice. Python reported every running app, always with
+  `"none"` (`simple-tools`, `tools-basic`, `host-set`, `lock-held`).
 - A response from the client (a message with an `id`, a `result` or an
   `error`, and no `method`) gets no reply: it answers the engine's
   elicitation, or is ignored. Python answered it with -32601
@@ -380,7 +406,7 @@ fire where nothing can be hidden.
 `tests/desktop/drive.py` against a real 10.9 desktop, with TextEdit as the
 hosting terminal and Stickies as the target app, and diffs the normalized
 transcript against `tests/desktop/expected.json` (recorded from 20261202.1,
-by `drive.py --match`, which accepts `mentions` as above; none is needed now, because the engine reproduces the host-focus refusal byte for byte).
+by `drive.py --match`, which accepts `mentions` as above; none is needed now, because the engine reproduces the host-focus refusal byte for byte). The scenario's runs set `CU_MAVERICKS_APPS` to the apps they drive (TextEdit, Stickies), so they never wait on the approval panel. A third run, with no `CU_MAVERICKS_APPS`, asks for TextEdit and answers the panel as the person would, as described below.
 Recording twice gives identical transcripts. What varies on a real desktop is
 normalized or left out:
 

@@ -159,7 +159,7 @@ static void apply(const bool *allow, const bool *left_out, const char *reason)
 
 /* ---- The reply ------------------------------------------------------------ */
 
-static const char *tier_name(cu_tier tier)
+const char *approval_tier_name(cu_tier tier)
 {
     return tier == CU_TIER_VIEW ? "view" : tier == CU_TIER_CLICK ? "click" : "full";
 }
@@ -188,7 +188,7 @@ static char *reply_text(size_t *n)
     text_puts(&t, ", \"granted\": [");
     for (i = 0; i < count; i++) {
         if (is_host(ids[i])) continue;
-        text_putf(&t, "%s{\"tier\": \"%s\", \"app\": ", first ? "" : ", ", tier_name(tiers[i]));
+        text_putf(&t, "%s{\"tier\": \"%s\", \"app\": ", first ? "" : ", ", approval_tier_name(tiers[i]));
         first = false;
         json_string(&t, ids[i], strlen(ids[i]));
         text_puts(&t, "}");
@@ -306,7 +306,7 @@ static void send_elicitation(const cu_ask *ask)
         prop = yyjson_mut_obj(doc);
         yyjson_mut_obj_add_str(doc, prop, "type", "boolean");
         title.n = 0;
-        if (i < ask->napps) text_putf(&title, "Allow %s (%s)", ask->apps[i].name, tier_name(ask->apps[i].tier));
+        if (i < ask->napps) text_putf(&title, "Allow %s (%s)", ask->apps[i].name, approval_tier_name(ask->apps[i].tier));
         else text_puts(&title, ask->flags[i - ask->napps]);
         yyjson_mut_obj_add_strncpy(doc, prop, "title", title.s, title.n);
         yyjson_mut_obj_add_false(doc, prop, "default");

@@ -855,27 +855,49 @@ static bool t_switch_display(yyjson_val *args, tool_out *out, cu_error *err)
     return true;
 }
 
+/* With approvals on, the grants (hosts left out, as request_access does),
+   their flags and "screenshotFiltering": "hide". With them off, every
+   running app at full, all the flags, and "none". */
 static bool t_list_granted_applications(yyjson_val *args, tool_out *out, cu_error *err)
 {
-    cu_app *apps;
-    size_t n, i;
+    cu_app *apps = NULL;
+    const char *const *ids = NULL;
+    const cu_tier *tiers = NULL;
+    size_t n, i, listed = 0;
+    bool off = grants_off();
+    unsigned flags = grants_flags();
     text t = { NULL, 0, 0 };
     (void)args;
-    if (!cu_list_running_applications(&apps, &n, err)) return false;
-    text_puts(&t, "{\n  \"note\": \"Mavericks port: every running app reported as granted.\", \n"
-              "  \"grantFlags\": {\n    \"systemKeyCombos\": true, \n    \"clipboardWrite\": true, \n"
-              "    \"clipboardRead\": true\n  }, \n  \"granted\": [");
-    for (i = 0; i < n; i++) {
-        text_puts(&t, i ? ", \n    {\n" : "\n    {\n");
-        text_puts(&t, "      \"tier\": \"full\", \n      \"app\": ");
-        json_string(&t, apps[i].bundle_id, strlen(apps[i].bundle_id));
-        text_puts(&t, "\n    }");
-        free(apps[i].bundle_id);
-        free(apps[i].localized_name);
+    if (off) {
+        if (!cu_list_running_applications(&apps, &n, err)) return false;
+    } else {
+        n = grants_list(&ids, &tiers);
     }
-    free(apps);
-    text_puts(&t, n ? "\n  ], \n" : "], \n");
-    text_puts(&t, "  \"screenshotFiltering\": \"none\", \n  \"coordinateMode\": \"pixels\"\n}");
+    text_puts(&t, "{\n  \"note\": ");
+    if (off) json_string(&t, APPROVALS_OFF_NOTICE, strlen(APPROVALS_OFF_NOTICE));
+    else text_puts(&t, "\"Apps granted for this session. Every other app is hidden in screenshots.\"");
+    text_putf(&t, ", \n  \"grantFlags\": {\n    \"systemKeyCombos\": %s, \n    \"clipboardWrite\": %s, \n"
+              "    \"clipboardRead\": %s\n  }, \n  \"granted\": [",
+              off || (flags & GRANT_FLAG_SYSTEM_KEYS) ? "true" : "false",
+              off || (flags & GRANT_FLAG_CLIPBOARD_WRITE) ? "true" : "false",
+              off || (flags & GRANT_FLAG_CLIPBOARD_READ) ? "true" : "false");
+    for (i = 0; i < n; i++) {
+        const char *id = off ? apps[i].bundle_id : ids[i];
+        if (!off && is_host(id)) continue;
+        text_puts(&t, listed++ ? ", \n    {\n" : "\n    {\n");
+        text_putf(&t, "      \"tier\": \"%s\", \n      \"app\": ", off ? "full" : approval_tier_name(tiers[i]));
+        json_string(&t, id, strlen(id));
+        text_puts(&t, "\n    }");
+    }
+    if (off) {
+        for (i = 0; i < n; i++) {
+            free(apps[i].bundle_id);
+            free(apps[i].localized_name);
+        }
+        free(apps);
+    }
+    text_puts(&t, listed ? "\n  ], \n" : "], \n");
+    text_putf(&t, "  \"screenshotFiltering\": \"%s\", \n  \"coordinateMode\": \"pixels\"\n}", off ? "none" : "hide");
     out_text(out, t.s);
     free(t.s);
     return true;
@@ -950,8 +972,12 @@ static const tool_def TOOLS[] = {
      "Request user permission to control a set of applications for this session. Must "
      "be called before any other tool in this server. Call this again mid-session to add "
      "more apps; previously granted apps remain granted. Returns the granted apps, denied "
-     "apps, and screenshot filtering capability. (Mavericks port: there is no approval "
-     "dialog \xe2\x80\x94 every requested app is granted immediately.)",
+     "apps, and screenshot filtering capability. The person is asked, in the client and on "
+     "the desktop, and the first answer wins; an app that is denied, or not answered "
+     "in time, is not granted. Each granted app has a tier that its kind sets: view "
+     "(browsers: seen, never clicked or typed into), click (terminals and IDEs: clicks "
+     "and scrolling, no typing) or full. (With CU_MAVERICKS_APPROVALS=off, every "
+     "requested app is granted at full without asking.)",
      "{\"type\":\"object\",\"properties\":{\"apps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Application "
      "display names (e.g. \\\"Slack\\\", \\\"Calendar\\\") or bundle identifiers (e.g. "
      "\\\"com.tinyspeck.slackmacgap\\\"). Display names are resolved case-insensitively "
@@ -961,13 +987,13 @@ static const tool_def TOOLS[] = {
      "request permission to write the user's clipboard.\"},\"systemKeyCombos\":{\"type\":\"boolean\",\"description\":\"Also "
      "request permission to send system-level key combos (quit app, switch app, lock screen).\"}},\"required\":[\"apps\",\"reason\"]}", false},
     {"screenshot", t_screenshot,
-     "Take a screenshot of the primary display. On this platform, screenshots are NOT "
-     "filtered \xe2\x80\x94 all open windows are visible, and input actions targeting "
-     "apps not in the session allowlist (on this platform: only the terminal hosting this "
-     "client session) are rejected. That terminal is hidden during capture and stays hidden "
-     "while actions run, so the screen you act on matches this image; it reappears on "
-     "its own when automation pauses. The returned image is what subsequent click coordinates "
-     "are relative to.",
+     "Take a screenshot of the primary display. Every app not granted for this session, "
+     "and the terminal hosting this client session, is hidden during capture and stays hidden "
+     "while actions run, so the screen you act on matches this image; they reappear on "
+     "their own when automation pauses. Input actions targeting apps not in the session "
+     "allowlist, or beyond an app's tier, are rejected. The returned image is what "
+     "subsequent click coordinates are relative to. (With CU_MAVERICKS_APPROVALS=off, "
+     "only the host terminal is hidden.)",
      "{\"type\":\"object\",\"properties\":{\"save_to_disk\":{\"type\":\"boolean\",\"description\":\"Save "
      "the image to disk so it can be attached to a message for the user. Returns the saved "
      "path in the tool result. Only set this when you intend to share the image \\u2014 "
@@ -985,8 +1011,9 @@ static const tool_def TOOLS[] = {
      "y0, x1, y1): Rectangle to zoom into, in the coordinate space of the most recent "
      "full-screen screenshot. x0,y0 = top-left, x1,y1 = bottom-right.\"}},\"required\":[\"region\"]}", true},
     {"left_click", t_left_click,
-     "Left-click at the given coordinates. The frontmost application must be in the session "
-     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "Left-click at the given coordinates. The frontmost application must be in the "
+     "session allowlist at a tier that allows clicking, and so must the app under the "
+     "point, at the time of this call, or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
@@ -994,8 +1021,9 @@ static const tool_def TOOLS[] = {
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"double_click", t_double_click,
      "Double-click at the given coordinates. Selects a word in most text editors. The "
-     "frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "frontmost application must be in the session allowlist at a tier that allows "
+     "clicking, and so must the app under the point, at the time of this call, or this "
+     "tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
@@ -1003,48 +1031,54 @@ static const tool_def TOOLS[] = {
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"triple_click", t_triple_click,
      "Triple-click at the given coordinates. Selects a line in most text editors. The "
-     "frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "frontmost application must be in the session allowlist at a tier that allows "
+     "clicking, and so must the app under the point, at the time of this call, or this "
+     "tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"right_click", t_right_click,
-     "Right-click at the given coordinates. Opens a context menu in most applications. "
-     "The frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "Right-click at the given coordinates. Opens a context menu in most applications. The "
+     "frontmost application must be in the session allowlist at a tier that allows "
+     "clicking, and so must the app under the point, at the time of this call, or this "
+     "tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"middle_click", t_middle_click,
-     "Middle-click (scroll-wheel click) at the given coordinates. The frontmost application "
-     "must be in the session allowlist at the time of this call, or this tool returns "
-     "an error and does nothing.",
+     "Middle-click (scroll-wheel click) at the given coordinates. The frontmost "
+     "application must be in the session allowlist at a tier that allows clicking, and so "
+     "must the app under the point, at the time of this call, or this tool returns an "
+     "error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifier "
      "keys to hold during the click (e.g. \\\"shift\\\", \\\"ctrl+shift\\\"). Supports "
      "the same syntax as the key tool.\"},\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"type", t_type,
-     "Type text into whatever currently has keyboard focus. The frontmost application "
-     "must be in the session allowlist at the time of this call, or this tool returns "
-     "an error and does nothing. Newlines are supported. For keyboard shortcuts use `key` "
-     "instead.",
+     "Type text into whatever currently has keyboard focus. The frontmost application must "
+     "be in the session allowlist at the full tier at the time of this call, or this tool "
+     "returns an error and does nothing. Newlines are supported. For keyboard shortcuts "
+     "use `key` instead.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text "
      "to type.\"}},\"required\":[\"text\"]}", true},
     {"key", t_key,
-     "Press a key or key combination (e.g. \"return\", \"escape\", \"cmd+a\", \"ctrl+shift+tab\"). "
-     "The frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "Press a key or key combination (e.g. \"return\", \"escape\", \"cmd+a\", "
+     "\"ctrl+shift+tab\"). The frontmost application must be in the session allowlist at "
+     "the full tier at the time of this call, or this tool returns an error and does "
+     "nothing. System key combos (quit app, switch app, lock screen) also need the "
+     "systemKeyCombos flag.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Modifiers "
      "joined with \\\"+\\\", e.g. \\\"cmd+shift+a\\\".\"},\"repeat\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"description\":\"Number "
      "of times to repeat the key press. Default is 1.\"}},\"required\":[\"text\"]}", true},
     {"scroll", t_scroll,
      "Scroll at the given coordinates. The frontmost application must be in the session "
-     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "allowlist at a tier that allows clicking, and so must the app under the point, at "
+     "the time of this call, or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"},\"scroll_direction\":{\"type\":\"string\",\"enum\":[\"up\",\"down\",\"left\",\"right\"],\"description\":\"Direction "
@@ -1052,7 +1086,8 @@ static const tool_def TOOLS[] = {
      "of scroll ticks.\"}},\"required\":[\"coordinate\",\"scroll_direction\",\"scroll_amount\"]}", true},
     {"left_click_drag", t_left_click_drag,
      "Press, move to target, and release. The frontmost application must be in the session "
-     "allowlist at the time of this call, or this tool returns an error and does nothing.",
+     "allowlist at a tier that allows clicking, and so must the app under the point, at "
+     "the time of this call, or this tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y) end point: Horizontal pixel position read directly from the most recent screenshot "
      "image, measured from the left edge. The server handles all scaling.\"},\"start_coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
@@ -1061,15 +1096,15 @@ static const tool_def TOOLS[] = {
      "left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"mouse_move", t_mouse_move,
      "Move the mouse cursor without clicking. Useful for triggering hover states. The "
-     "frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "frontmost application must be in the session allowlist at a tier that allows "
+     "clicking, and so must the app under the point, at the time of this call, or this "
+     "tool returns an error and does nothing.",
      "{\"type\":\"object\",\"properties\":{\"coordinate\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2,\"description\":\"(x, "
      "y): Horizontal pixel position read directly from the most recent screenshot image, "
      "measured from the left edge. The server handles all scaling.\"}},\"required\":[\"coordinate\"]}", true},
     {"open_application", t_open_application,
      "Bring an application to the front, launching it if necessary. The target application "
-     "must already be in the session allowlist \xe2\x80\x94 call request_access first. "
-     "(Mavericks port: every app is granted.)",
+     "must already be in the session allowlist, at any tier \xe2\x80\x94 call request_access first.",
      "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Display "
      "name (e.g. \\\"Slack\\\") or bundle identifier (e.g. \\\"com.tinyspeck.slackmacgap\\\").\"}},\"required\":[\"app\"]}", true},
     {"switch_display", t_switch_display,
@@ -1082,9 +1117,9 @@ static const tool_def TOOLS[] = {
      "name from the screenshot note (e.g. \\\"display 69731906\\\"), or \\\"auto\\\" to "
      "re-enable automatic selection.\"}},\"required\":[\"display\"]}", false},
     {"list_granted_applications", t_list_granted_applications,
-     "List the applications currently in the session allowlist, plus the active grant "
-     "flags and coordinate mode. No side effects. (Mavericks port: every running application "
-     "is granted.)",
+     "List the applications currently in the session allowlist with their tiers, plus the "
+     "active grant flags and coordinate mode. No side effects. (With CU_MAVERICKS_APPROVALS=off, "
+     "every running application is listed.)",
      "{\"type\":\"object\",\"properties\":{},\"required\":[]}", false},
     {"read_clipboard", t_read_clipboard,
      "Read the current clipboard contents as text.",
@@ -1102,16 +1137,18 @@ static const tool_def TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{},\"required\":[]}", false},
     {"hold_key", t_hold_key,
      "Press and hold a key or key combination for the specified duration, then release. "
-     "The frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing.",
+     "The frontmost application must be in the session allowlist at the full tier at the "
+     "time of this call, or this tool returns an error and does nothing. System key combos "
+     "also need the systemKeyCombos flag.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Key "
      "or chord to hold, e.g. \\\"space\\\", \\\"shift+down\\\".\"},\"duration\":{\"type\":\"number\",\"description\":\"Duration "
      "in seconds (0\\u2013100).\"}},\"required\":[\"text\",\"duration\"]}", true},
     {"left_mouse_down", t_left_mouse_down,
      "Press the left mouse button at the current cursor position and leave it held. The "
-     "frontmost application must be in the session allowlist at the time of this call, "
-     "or this tool returns an error and does nothing. Use mouse_move first to position "
-     "the cursor. Call left_mouse_up to release. Errors if the button is already held.",
+     "frontmost application must be in the session allowlist at a tier that allows "
+     "clicking, and so must the app under the point, at the time of this call, or this "
+     "tool returns an error and does nothing. Use mouse_move first to position the cursor. "
+     "Call left_mouse_up to release. Errors if the button is already held.",
      "{\"type\":\"object\",\"properties\":{},\"required\":[]}", true},
     {"left_mouse_up", t_left_mouse_up,
      "Release the left mouse button at the current cursor position. Pairs with left_mouse_down. "
@@ -1124,7 +1161,8 @@ static const tool_def TOOLS[] = {
      "actions ahead \xe2\x80\x94 e.g. click a field, type into it, press Return. Actions "
      "execute sequentially and stop on the first error. The frontmost application must "
      "be in the session allowlist at the time of this call, or this tool returns an error "
-     "and does nothing. The frontmost check runs before EACH action inside the batch \xe2\x80\x94 "
+     "and does nothing. Each action needs a tier that allows it, as when called alone. The "
+     "frontmost check runs before EACH action inside the batch \xe2\x80\x94 "
      "if an action opens a non-allowed app, the next action's gate fires and the batch "
      "stops there. Mid-batch screenshot actions are allowed for inspection but coordinates "
      "in subsequent clicks always refer to the PRE-BATCH full-screen screenshot.",

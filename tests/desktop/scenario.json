@@ -2,7 +2,7 @@
  "unhide_idle": 3,
  "runs": [
   {"steps": [
-   ["call", "open_application", {"app": "TextEdit"}],
+   ["activate", "TextEdit"],
    ["call", "key", {"text": "a"}],
    ["call", "open_application", {"app": "Stickies"}],
    ["call", "screenshot", {}],
@@ -43,6 +43,22 @@
    ["visible", "TextEdit", "false", 2],
    ["sigterm"],
    ["visible", "TextEdit", "true", 5]
+  ]},
+  {"env": {"CU_MAVERICKS_HOST": "none", "CU_MAVERICKS_APPS": "com.apple.Safari", "CU_MAVERICKS_GRANTS": ""}, "steps": [
+   ["expect_call", "list_granted_applications", {}, {"contains": ["com.apple.Safari", "\"view\"", "\"hide\""], "absent": ["TextEdit"]}],
+   ["call_via_panel", "request_access", {"apps": ["TextEdit"], "reason": "desktop parity: grant TextEdit through the panel"}, {"contains": ["com.apple.TextEdit", "\"full\""]}],
+   ["no_panel"],
+   ["expect_call", "list_granted_applications", {}, {"contains": ["com.apple.TextEdit", "com.apple.Safari"]}],
+   ["open_preview"],
+   ["activate", "Safari"],
+   ["expect_frontmost", "Safari", 10],
+   ["expect_call", "type", {"text": "x"}, {"isError": true, "contains": ["Safari", "view-only"]}],
+   ["expect_call", "screenshot", {}, {}],
+   ["no_window_of", "Preview"],
+   ["no_panel"],
+   ["expect_visible", "Preview", "false", 2],
+   ["expect_visible", "Preview", "true", 10],
+   ["close_stdin"]
   ]}
  ]
 }
