@@ -98,7 +98,11 @@ class Case(object):
 
 
 def start(executable, work, n):
+    # spec: .superpowers/specs/2026-12-12-app-approvals-design.md "Tests" --
+    # approvals are on by default, so the target this test types into is
+    # granted through the environment; Calculator, the host, never is
     env = dict(os.environ, __CFBundleIdentifier=HOST, CU_MAVERICKS_HOST=HOST,
+               CU_MAVERICKS_APPS=TARGET,
                CU_MAVERICKS_LOG=os.path.join(work, "server.log"))
     env.pop("TERM_PROGRAM", None)
     server = drive.Server(executable, work, env, os.path.join(work, "server-{0}.stderr".format(n)))
