@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "sys.h"
+#include "sys_files.h"
 
 static char *g_home;
 
@@ -91,6 +92,18 @@ static bool lock_error(const char *path, const char *why, char **holder)
     return false;
 }
 
+/* "pid PID, WHO", with each control character of WHO (a newline, a tab,
+   DEL) a space, so the record stays one line whoever names the client. */
+static void lock_record(const char *who, char *text, size_t cap)
+{
+    size_t i, start;
+    snprintf(text, cap, "pid %ld, ", (long)getpid());
+    start = strlen(text);
+    snprintf(text + start, cap - start, "%s", who);
+    for (i = start; text[i]; i++)
+        if ((unsigned char)text[i] < 0x20 || (unsigned char)text[i] == 0x7f) text[i] = ' ';
+}
+
 /* sys_desktop_lock on a file of the caller's choosing (the unit test's);
    sys_desktop_lock itself uses sys_desktop_lock_path's. */
 bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
@@ -98,6 +111,7 @@ bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
     struct stat st;
     char rec[400], text[512];
     ssize_t n;
+    size_t len;
     int fd;
     if (g_lock_held) return true;
     fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -118,9 +132,15 @@ bool sys_desktop_lock_at(const char *path, const char *who, char **holder)
         *holder = dup_text(n ? rec : "pid unknown, unknown client");
         return false;
     }
-    snprintf(text, sizeof text, "pid %ld, %s", (long)getpid(), who);
-    if (ftruncate(fd, 0) == 0) n = pwrite(fd, text, strlen(text), 0);
-    (void)n;
+    lock_record(who, text, sizeof text);
+    len = strlen(text);
+    /* A record that cannot be written leaves the lock held all the same:
+       another session is still refused, only without the holder named. */
+    if (ftruncate(fd, 0) != 0)
+        sys_log("the desktop lock %s is held, but its record cannot be cleared: %s", path, strerror(errno));
+    else if ((n = pwrite(fd, text, len, 0)) < 0 || (size_t)n != len)
+        sys_log("the desktop lock %s is held, but its record cannot be written: %s", path,
+                n < 0 ? strerror(errno) : "a short write");
     g_lock_held = true;     /* fd stays open: closing it would drop the lock */
     return true;
 }

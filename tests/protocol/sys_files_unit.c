@@ -18,11 +18,10 @@
 #include <unistd.h>
 
 #include "../../src/sys.h"
+#include "../../src/sys_files.h"
 
-/* sys_files.c's lock on a path of the test's choosing, and the path
-   sys_desktop_lock uses. */
-bool sys_desktop_lock_at(const char *path, const char *who, char **holder);
-char *sys_desktop_lock_path(void);
+/* sys_files.c logs a lock record it cannot write; nothing here checks it. */
+void sys_log(const char *fmt, ...) { (void)fmt; }
 
 static int failures, checks;
 
@@ -130,7 +129,7 @@ static void check_desktop_lock(const char *dir)
         alarm(20);
         close(up[0]);
         close(down[1]);
-        c = sys_desktop_lock_at(path, "child", &h) ? 'y' : 'n';
+        c = sys_desktop_lock_at(path, "chi\nld\tx\x7f", &h) ? 'y' : 'n';
         if (write(up[1], &c, 1) != 1) _exit(3);
         if (read(down[0], &c, 1) < 0) _exit(3);
         _exit(0);
@@ -140,8 +139,8 @@ static void check_desktop_lock(const char *dir)
     alarm(30);
     check(kid > 0 && read(up[0], &c, 1) == 1 && c == 'y', "the child takes the lock");
     check(!sys_desktop_lock_at(path, "parent", &holder), "the parent finds the lock held");
-    snprintf(want, sizeof want, "pid %ld, child", (long)kid);
-    check(holder && strcmp(holder, want) == 0, "the holder is the child's pid and name");
+    snprintf(want, sizeof want, "pid %ld, chi ld x ", (long)kid);
+    check(holder && strcmp(holder, want) == 0, "the holder is the child's pid and name, control characters as spaces");
     free(holder);
     holder = NULL;
     check(write(down[1], "x", 1) == 1, "release the child");

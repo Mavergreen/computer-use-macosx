@@ -31,7 +31,15 @@ char **sys_listdir(const char *path, size_t *count);
    PID, WHO" in it; held until the process exits). false: *holder is a
    malloc'd text: the holder's record, "pid PID, WHO"; or, when the lock
    file cannot be used for any other reason (not ours, a symlink, ...),
-   "error: " and the reason, naming the path. */
+   "error: " and the reason, naming the path. WHO's control characters
+   are written as spaces, so the record stays one line; a record that
+   cannot be written is logged, and the lock is held all the same.
+   A sandboxed process gets its container's temporary directory from
+   confstr, so its lock file is its own and it does not see another
+   session's lock (ruling R23: documented, not worked around, since a
+   sandboxed server can neither post events nor read the screen).
+   src/sys_files.h declares, for tests only, the lock on a path of the
+   caller's choosing and the path this one uses. */
 bool sys_desktop_lock(const char *who, char **holder);
 const char *sys_home(void);              /* $HOME, or the password database's */
 void sys_log(const char *fmt, ...);      /* a line in the log; never compared */
