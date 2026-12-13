@@ -489,7 +489,9 @@ void cu_backend_init(void)
         NSSetUncaughtExceptionHandler(log_uncaught);
         (void)[CUApplication sharedApplication];
         if (![[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyProhibited])
-            sys_log("AppKit refused the Prohibited activation policy at start-up");
+            /* The log is not open yet (main.c opens it after this), so
+               stderr, which the client keeps, says it. */
+            fprintf(stderr, "computer-use-macosx: AppKit refused the Prohibited activation policy at start-up\n");
         watch_for_launch();
         hosts_find();
     }

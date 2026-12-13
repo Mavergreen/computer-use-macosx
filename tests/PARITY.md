@@ -355,11 +355,14 @@ re-expected it. The departures are:
 - A quit request (`kAEQuitApplication`, as a logout sends) and a direct
   `-[NSApp terminate:]`, from AppKit or code injected into the process,
   take the SIGTERM path: the engine's NSApplication is a subclass whose
-  `-terminate:` signals the process, and whose `-finishLaunching` puts the
-  engine's quit handler in place before the event loop takes its first
-  event. Python exited from inside AppKit, hidden apps still hidden. An
-  exception AppKit catches in the event loop is logged before AppKit
-  reports it (`tests/panel-live.sh`).
+  `-terminate:` signals the process, and an observer of AppKit's
+  will-finish-launching and did-finish-launching notifications (not a
+  delegate) puts the engine's quit handler in place before the event loop
+  takes its first event. Python exited from inside AppKit, hidden apps
+  still hidden. An exception AppKit catches in the event loop goes to the
+  subclass's `-reportException:`, which logs it and prints it to stderr in
+  place of AppKit's own report; an uncaught one is logged before the
+  process aborts (`tests/panel-live.sh`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
