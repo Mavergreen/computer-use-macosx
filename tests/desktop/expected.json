@@ -619,7 +619,7 @@
    "result": {
     "content": [
      {
-      "text": "Opened \"Stickies\". launched, but not confirmed frontmost within 3.0s; verify focus with a screenshot before typing",
+      "text": "Opened \"Stickies\".",
       "type": "text"
      }
     ],
@@ -791,7 +791,7 @@
    "result": {
     "content": [
      {
-      "text": "Opened \"Stickies\". launched, but not confirmed frontmost within 3.0s; verify focus with a screenshot before typing",
+      "text": "Opened \"Stickies\".",
       "type": "text"
      }
     ],
@@ -2072,6 +2072,10 @@
     ]
    }
   }
+ ],
+ [
+  "frontmost after activating Safari",
+  "Safari"
  ],
  [
   "exit status after closing stdin",

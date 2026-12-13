@@ -285,9 +285,14 @@ def windows():
     return found
 
 
-def owners_at(x, y):
-    """Owners of the windows containing (x, y), front to back."""
-    return [w[0] for w in windows() if w[1] <= x < w[1] + w[3] and w[2] <= y < w[2] + w[4]]
+def owners_at(x, y, only=None, found=None):
+    """Owners of the windows containing (x, y), front to back. ONLY, when
+    given, keeps just those owners: the person's other windows (an app
+    being hidden is still on screen for a moment) are not the test's
+    business. FOUND defaults to the live windows()."""
+    return [w[0] for w in (windows() if found is None else found)
+            if w[1] <= x < w[1] + w[3] and w[2] <= y < w[2] + w[4]
+            and (only is None or w[0] in only)]
 
 
 def window_owned_by(pid, title):
@@ -743,7 +748,7 @@ def run(executable, scenario, work, shots, transcript, launched):
                 elif kind == "owners_at_point":
                     sx, sy = geo.to_screen(*geo.from_screen(*geo.point))
                     record("windows at the click point, front to back",
-                           owners_at(sx, sy)[:2])
+                           owners_at(sx, sy, only=(u"TextEdit", u"Stickies"))[:2])
                 elif kind == "activate":
                     activate(step[1])
                     target = BUNDLES.get(step[1], step[1])
@@ -981,7 +986,14 @@ def self_test_match():
     if cut[2] is not None or match_transcripts(cut[0], cut[1]) == []:
         print("FAIL: a transcript cut short without a skip still fails", file=sys.stderr)
         bad += 1
-    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 8))
+    seen = [(u"Mavericks iTerm2", 0, 0, 500, 500), (u"TextEdit", 0, 0, 400, 400),
+            (u"Stickies", 0, 0, 300, 300), (u"Finder", 0, 0, 900, 900)]
+    if (owners_at(10, 10, only=(u"TextEdit", u"Stickies"), found=seen) != [u"TextEdit", u"Stickies"] or
+            owners_at(450, 450, only=(u"TextEdit", u"Stickies"), found=seen) != [] or
+            len(owners_at(10, 10, found=seen)) != 4):
+        print("FAIL: owners_at filter", file=sys.stderr)
+        bad += 1
+    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 9))
     return 1 if bad else 0
 
 

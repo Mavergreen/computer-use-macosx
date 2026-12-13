@@ -273,6 +273,12 @@ re-expected it. The departures are:
   `enforce-open`, `simple-tools`, `tools-basic`,
   `tools-list-nonascii-app`, `unicode` gain the calls). With approvals off
   it hides nothing, as before approvals (ruling R22, `approvals-off-open`).
+  On the desktop this changes `open_application`'s reply: it hides the
+  ungranted apps and the host before it launches, so the target reaches
+  the front within the wait, and `tests/desktop/expected.json` says
+  `Opened "Stickies".` where Python said `Opened "Stickies". launched, but
+  not confirmed frontmost within 3.0s; verify focus with a screenshot
+  before typing` (the file has no field for Python's wording).
 - With approvals on and no host, the no-host notice says `No host app was
   found (REASON), so the app running this session is not hidden or
   guarded.`, since other apps still are; Python said `..., so nothing is
