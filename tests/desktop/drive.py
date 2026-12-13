@@ -874,14 +874,25 @@ def match_transcripts(want, got):
     return problems
 
 
+def without_skipped(want, have):
+    """A transcript ending in a skipped run, and the expected one, cut to before it.
+
+    Returns (want, have, label): label is the skipped entry's, or None when the
+    last run was not skipped and both come back whole.
+    """
+    if have and have[-1][0].startswith(SKIPPED):
+        return want[:len(have) - 1], have[:-1], have[-1][0]
+    return want, have, None
+
+
 def match(expected, got):
     with open(expected) as f:
         want = json.load(f)
     with open(got) as f:
         have = json.load(f)
-    if have and have[-1][0].startswith(SKIPPED):
-        print("drive.py: {0} compared without the run that was skipped".format(have[-1][0]), file=sys.stderr)
-        want, have = want[:len(have) - 1], have[:-1]
+    want, have, skipped = without_skipped(want, have)
+    if skipped:
+        print("drive.py: {0} compared without the run that was skipped".format(skipped), file=sys.stderr)
     problems = match_transcripts(want, have)
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -956,7 +967,21 @@ def self_test_match():
     if match_transcripts(exact, [["a", {"x": 2}]]) == []:
         print("FAIL: an unannotated value differing", file=sys.stderr)
         bad += 1
-    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 5))
+    full = [["a", 1], ["b", 2], ["run 3", 3], ["c", 4]]
+    skip = SKIPPED + " Safari"
+    cut = without_skipped(full, [["a", 1], ["b", 2], [skip, True]])
+    if cut[2] != skip or match_transcripts(cut[0], cut[1]) != []:
+        print("FAIL: a skipped last run is compared without it", file=sys.stderr)
+        bad += 1
+    cut = without_skipped(full, [["a", 1], ["b", 5], [skip, True]])
+    if match_transcripts(cut[0], cut[1]) == []:
+        print("FAIL: a difference before a skipped run still counts", file=sys.stderr)
+        bad += 1
+    cut = without_skipped(full, [["a", 1], ["b", 2]])
+    if cut[2] is not None or match_transcripts(cut[0], cut[1]) == []:
+        print("FAIL: a transcript cut short without a skip still fails", file=sys.stderr)
+        bad += 1
+    print("{0}: drive.py match self-test ({1} cases)".format("FAIL" if bad else "PASS", len(cases) + 8))
     return 1 if bad else 0
 
 

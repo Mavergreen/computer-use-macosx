@@ -11,7 +11,9 @@ Rewrites tests/protocol/expected/NAME.json from `runner --emit`: the new top
 level is what the engine does now; where it differs from the old one, the old
 one goes under "recorded" unless one is already there. An annotated stdout
 entry stays while the engine's reply still satisfies it, and gives way to the
-emitted line when not. A diff is printed for review.
+emitted line when not. A call that Python's "recorded" (or else the old file)
+has, equal by value, keeps that spelling (1, not 1.0). A diff is printed for
+review.
 RUNNER=path uses a runner already built; otherwise one is built with $CC.
 USAGE
   exit 2
@@ -41,7 +43,7 @@ if [ -z "$runner" ]; then
 fi
 
 merge='
-import collections, json, re, subprocess, sys
+import collections, difflib, json, re, subprocess, sys
 
 old_path, emitted_path, runner, scenario, out_path = sys.argv[1:6]
 OD = collections.OrderedDict
@@ -63,6 +65,39 @@ def plain(x):
     if isinstance(x, list):
         return [plain(v) for v in x]
     return x
+
+
+def kindless(x):
+    """A call as the runner compares calls: a number by its value, so 1 is 1.0."""
+    if isinstance(x, dict):
+        return dict((k, kindless(v)) for k, v in x.items())
+    if isinstance(x, list):
+        return [kindless(v) for v in x]
+    if isinstance(x, float) and x == x and x not in (float("inf"), float("-inf")) and x == int(x):
+        return int(x)
+    return x
+
+
+def keep_forms(new_calls, *olds):
+    """Each emitted call an old one matches (difflib, in order) kept as written.
+
+    The emitter spells a double the core passed as 1.0 where Python recorded 1;
+    the runner compares calls by value, so keeping the old spelling only spares
+    the diff.
+    """
+    calls = list(new_calls)
+    done = [False] * len(calls)
+    for old_calls in olds:
+        if not old_calls:
+            continue
+        a = [dump(kindless(c)) for c in old_calls]
+        b = [dump(kindless(c)) for c in calls]
+        for i, j, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+            for k in range(n):
+                if not done[j + k]:
+                    calls[j + k] = old_calls[i + k]
+                    done[j + k] = True
+    return calls
 
 
 def line_of(entry):
@@ -116,8 +151,7 @@ if old is not None:
     old_top = OD((k, old[k]) for k in ("stdout", "calls", "exit"))
 
 if old_top is not None:
-    if plain(old_top["calls"]) == plain(new["calls"]):
-        new["calls"] = old_top["calls"]
+    new["calls"] = keep_forms(new["calls"], (recorded or {}).get("calls"), old_top["calls"])
     stdout = []
     for i, line in enumerate(new["stdout"]):
         e = old_top["stdout"][i] if i < len(old_top["stdout"]) else None
