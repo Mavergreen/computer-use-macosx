@@ -278,7 +278,12 @@ re-expected it. The departures are:
   the front within the wait, and `tests/desktop/expected.json` says
   `Opened "Stickies".` where Python said `Opened "Stickies". launched, but
   not confirmed frontmost within 3.0s; verify focus with a screenshot
-  before typing` (the file has no field for Python's wording).
+  before typing` (the file has no field for Python's wording). The host
+  is hidden by that same `open_application`, so after the scenario places
+  TextEdit over a note, the windows at the click point read `Stickies`,
+  `Stickies` where Python's read `TextEdit`, `Stickies`; the click that
+  follows still lands on Stickies, and the refusal with TextEdit in front
+  is still checked after `activate TextEdit`.
 - With approvals on and no host, the no-host notice says `No host app was
   found (REASON), so the app running this session is not hidden or
   guarded.`, since other apps still are; Python said `..., so nothing is
