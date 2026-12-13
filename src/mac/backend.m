@@ -488,7 +488,13 @@ void cu_backend_init(void)
         g_initialized = true;
         NSSetUncaughtExceptionHandler(log_uncaught);
         (void)[CUApplication sharedApplication];
-        if (![[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyProhibited])
+        /* A tool that is not bundled already has the Prohibited policy on
+           10.9, and setActivationPolicy: answers NO when nothing changes
+           (observed on 10.9.5): ask only when it is not, and complain only
+           if it still is not. */
+        if ([[NSApplication sharedApplication] activationPolicy] != NSApplicationActivationPolicyProhibited
+            && ![[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyProhibited]
+            && [[NSApplication sharedApplication] activationPolicy] != NSApplicationActivationPolicyProhibited)
             /* The log is not open yet (main.c opens it after this), so
                stderr, which the client keeps, says it. */
             fprintf(stderr, "computer-use-macosx: AppKit refused the Prohibited activation policy at start-up\n");
@@ -1518,7 +1524,7 @@ static pid_t *app_instances(const char *bundle_id, size_t *n)
     return pids;
 }
 static bool inst_state(pid_t pid, const char *bundle_id, bool *is_hidden) { return backend_fake_app(pid, bundle_id, is_hidden); }
-static bool inst_hide(pid_t pid, const char *bundle_id) { return backend_fake_hide(pid, bundle_id, true); }
+static void inst_hide(pid_t pid, const char *bundle_id) { (void)backend_fake_hide(pid, bundle_id, true); }
 static bool inst_unhide(pid_t pid, const char *bundle_id) { return backend_fake_hide(pid, bundle_id, false); }
 static char **shown_apps_now(size_t *n)
 {
@@ -1544,12 +1550,15 @@ OUT_OF_LINE static bool app_state(id a, bool *is_hidden)
     return true;
 }
 
-/* a.hide(); false when a is not a running application, or refused (as
-   some background-only apps do) */
+/* a.hide(); false when a is not a running application. The BOOL is for
+   the log only: -hide returns NO even when the app hides (observed on
+   10.9.5), so a caller must not take NO for a refusal. Returns true when
+   the hide was sent. */
 OUT_OF_LINE static bool hide_app(id a)
 {
     if (![a isKindOfClass:CLASS(NSRunningApplication)]) return false;
-    return [a hide] ? true : false;
+    (void)[a hide];
+    return true;
 }
 
 /* a.unhide(); false when a is not a running application */
@@ -1592,7 +1601,7 @@ OUT_OF_LINE static id instance(pid_t pid, const char *bundle_id)
 /* One instance of an app: whether it still runs and is hidden, and hiding
    or showing it; false when it no longer runs. */
 static bool inst_state(pid_t pid, const char *bundle_id, bool *is_hidden) { return app_state(instance(pid, bundle_id), is_hidden); }
-static bool inst_hide(pid_t pid, const char *bundle_id) { return hide_app(instance(pid, bundle_id)); }
+static void inst_hide(pid_t pid, const char *bundle_id) { (void)hide_app(instance(pid, bundle_id)); }
 static bool inst_unhide(pid_t pid, const char *bundle_id) { return unhide_app(instance(pid, bundle_id)); }
 static char **shown_apps_now(size_t *n);
 #endif
@@ -1643,11 +1652,11 @@ static bool is_host(const char *bundle_id)
 }
 
 /* Hides every running instance of one app. Only an instance it hid
-   itself, and that took the hide, is recorded, for cu_unhide_apps to show
-   again: one the user had hidden already stays theirs, and stays hidden
-   after the idle unhide and at exit, and one that refused stays on screen
-   and is not the engine's to show. One the engine hid before and the user
-   showed again is hidden again, and is still the engine's. A hide this
+   itself is recorded, for cu_unhide_apps to show again, whatever -hide
+   answered (it says NO on 10.9 though the app hides): one the user had
+   hidden already stays theirs, and stays hidden after the idle unhide and
+   at exit. One the engine hid before and the user showed again is hidden
+   again, and is still the engine's. A hide this
    call made marks its record fresh: isHidden says so only once the run
    loop has run. */
 static void hide_one(const char *b)
@@ -1659,10 +1668,12 @@ static void hide_one(const char *b)
         hidden_app *h;
         if (!inst_state(pids[i], b, &already)) continue;
         if ((h = hidden_record(b, pids[i])) != NULL) {
-            if (inst_hide(pids[i], b)) h->fresh = true;
+            inst_hide(pids[i], b);
+            h->fresh = true;
             continue;
         }
-        if (already || !inst_hide(pids[i], b)) continue;
+        if (already) continue;
+        inst_hide(pids[i], b);
         g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
         if (!g_hidden) abort();
         g_hidden[g_nhidden].bundle_id = xstrdup(b);

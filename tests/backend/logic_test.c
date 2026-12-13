@@ -267,7 +267,7 @@ static void check_events(void)
    entry is one running instance, its pid 100 more than its index; two
    share a bundle id (test.twin, as open -n makes). An app shows a window
    when it runs, is not hidden and is not windowless. One that refuses
-   turns every hide down, as some background-only apps do. With lazy_hide,
+   hides all the same but answers NO, as every app does on 10.9. With lazy_hide,
    a hide is taken but isHidden does not change yet, as
    NSRunningApplication's does not until the run loop next runs. */
 static struct {
@@ -326,11 +326,10 @@ bool backend_fake_hide(pid_t pid, const char *bundle_id, bool hide)
 {
     int i = fake_entry(pid, bundle_id);
     if (i < 0) return false;
-    if (hide && fake_apps[i].refuses) return false;
     if (!hide || !lazy_hide) fake_apps[i].hidden = hide;
     if (hide) fake_apps[i].hides++;
     else fake_apps[i].unhides++;
-    return true;
+    return !(hide && fake_apps[i].refuses);
 }
 
 /* The i-th app with a window on screen, each bundle id once; false past
@@ -429,11 +428,11 @@ static void check_hide_others(void)
     hide_check("the host is hidden though kept", ok, fake_apps[0].hidden, true);
     hide_check("an ungranted showing app is hidden", ok, fake_apps[3].hidden, true);
     hide_check("a kept app is left showing", ok, fake_apps[4].hidden, false);
-    hide_check("the count is the host and the other app", ok, count == 2, true);
+    hide_check("the count is the host, the other app and the one whose hide said NO", ok, count == 3, true);
     fake_apps[3].hidden = false;   /* the user shows it by hand */
     ok = cu_hide_apps(keep, 2, true, NULL, 0, &count, &err);
     hide_check("the app the user showed again is hidden again", ok, fake_apps[3].hidden, true);
-    hide_check("and counted once", ok, count == 2, true);
+    hide_check("and counted once", ok, count == 3, true);
     ok = cu_unhide_apps(&err);
     hide_check("the host shows again", ok, fake_apps[0].hidden, false);
     hide_check("the other app shows again", ok, fake_apps[3].hidden, false);
@@ -446,8 +445,9 @@ static void check_hide_others(void)
                true);
     hide_check("the engine never touched the user's hidden apps", ok,
                fake_apps[1].hides + fake_apps[1].unhides + fake_apps[5].hides + fake_apps[5].unhides == 0, true);
-    hide_check("an app that refused the hide was never recorded, so never shown", ok,
-               fake_apps[6].unhides == 0 && !fake_apps[6].hidden, true);
+    /* 10.9's hide answers NO even when the app hides (observed on 10.9.5) */
+    hide_check("an app whose hide answered NO was hidden, so is recorded and shown", ok,
+               fake_apps[6].hides == 1 && fake_apps[6].unhides == 1 && !fake_apps[6].hidden, true);
     unsetenv("CU_MAVERICKS_HOST");
 }
 
@@ -465,7 +465,7 @@ static void check_hide_lazy(void)
     lazy_hide = true;
     ok = cu_hide_apps(keep, 1, true, NULL, 0, &count, &err);
     lazy_hide = false;
-    hide_check("the two apps the engine hid are counted before isHidden changes", ok, count == 2, true);
+    hide_check("the three apps the engine hid are counted before isHidden changes", ok, count == 3, true);
     hide_check("they were hidden", ok, fake_apps[0].hides == 1 && fake_apps[3].hides == 1, true);
     fake_apps[0].hidden = fake_apps[3].hidden = true;   /* the run loop ran */
     ok = cu_unhide_apps(&err);
@@ -490,7 +490,7 @@ static void check_show_granted(void)
     ok = cu_hide_apps(after, 2, true, NULL, 0, &count, &err);
     hide_check("once granted it is shown at the next call", ok, !fake_apps[3].hidden && fake_apps[3].unhides == 1,
                true);
-    hide_check("and no longer counted", ok, count == 1, true);
+    hide_check("and no longer counted", ok, count == 2, true);
     ok = cu_unhide_apps(&err);
     hide_check("the unhide leaves it to the session", ok, fake_apps[3].unhides == 1, true);
     unsetenv("CU_MAVERICKS_HOST");
@@ -511,7 +511,7 @@ static void check_hide_twins(void)
     fake_apps[7].running = fake_apps[8].running = true;
     ok = cu_hide_apps(keep, 1, true, NULL, 0, &count, &err);
     hide_check("both instances of one app are hidden", ok, fake_apps[7].hidden && fake_apps[8].hidden, true);
-    hide_check("and counted as one app, beside the other two", ok, count == 3, true);
+    hide_check("and counted as one app, beside the other two", ok, count == 4, true);
     ok = cu_unhide_apps(&err);
     hide_check("both instances are shown again", ok, fake_apps[7].unhides == 1 && fake_apps[8].unhides == 1, true);
     fake_apps_reset();
@@ -539,14 +539,14 @@ static void check_hide_count(void)
     setenv("CU_MAVERICKS_HOST", "none", 1);
     backend_find_hosts();
     ok = cu_hide_apps(keep, 1, true, NULL, 0, &count, &err);
-    hide_check("two apps hidden", ok, count == 2, true);
+    hide_check("three apps hidden", ok, count == 3, true);
     ok = cu_hide_apps(keep, 1, true, NULL, 0, &count, &err);
-    hide_check("still two at the next call", ok, count == 2, true);
+    hide_check("still three at the next call", ok, count == 3, true);
     fake_apps[3].running = false;   /* test.other quits */
     fake_apps[0].hidden = false;    /* test.engine-hid is shown by hand, with no window */
     fake_apps[0].windowless = true;
     ok = cu_hide_apps(keep, 1, true, NULL, 0, &count, &err);
-    hide_check("neither the app that quit nor the windowless shown one counts", ok, count == 0, true);
+    hide_check("only the app whose hide said NO counts, not the app that quit nor the windowless shown one", ok, count == 1, true);
     fake_apps[3].running = true;    /* a new instance at the same pid */
     fake_apps[3].hidden = true;
     ok = cu_unhide_apps(&err);
