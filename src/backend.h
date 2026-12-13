@@ -194,7 +194,11 @@ typedef struct {
    inside cu_panel_open, unless cu_panel_close came first. */
 typedef void (*cu_panel_done)(const bool *allow, void *ctx);
 /* Shows the panel; ask need not outlive the call. False, with err set, when
-   it cannot be shown (no window server session). */
+   it cannot be shown (no window server session). One panel at a time:
+   while one is open, another cu_panel_open is refused (false, err set) and
+   the open one is left as it is, its done still to come. The apps are in
+   a scrolling list when there are too many to fit the screen, so the
+   buttons always show. */
 bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err);
 /* Withdraws the panel, if one is open, without calling its done. */
 void cu_panel_close(void);

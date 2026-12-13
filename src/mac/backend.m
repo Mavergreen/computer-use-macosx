@@ -365,41 +365,69 @@ bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_er
 
 /* ---- Start-up --------------------------------------------------------------- */
 
-/* A process that may post events and read the pasteboard, without a Dock
-   icon or a menu bar, and the hosts as they are at start-up. */
-void cu_backend_init(void)
+/* An exception's name and reason in the log, with where it was caught. */
+OUT_OF_LINE static void log_exception(const char *where, id e)
 {
-    @autoreleasepool {
-        if (g_initialized) return;
-        g_initialized = true;
-        NSApplication *app = [NSApplication sharedApplication];
-        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
-        hosts_find();
+    char *name, *reason;
+    if (![e isKindOfClass:CLASS(NSException)]) {
+        sys_log("%s: an exception that is not an NSException", where);
+        return;
     }
+    name = text_of([e name], NULL);
+    reason = text_of([e reason], NULL);
+    sys_log("%s: %s: %s", where, name, reason);
+    fprintf(stderr, "computer-use-macosx: %s: %s: %s\n", where, name, reason);
+    free(name);
+    free(reason);
 }
 
-/* A quit request takes the stop path.
+/* One that nothing caught, before the process aborts. */
+static void log_uncaught(NSException *e) { log_exception("uncaught exception", e); }
+
+/* A quit takes the stop path.
 
    Under AppKit's event loop the process handles Apple events, and AppKit's
    own handler for a quit request (kAEQuitApplication, as a logout sends)
    calls -terminate:, which, with no delegate, ends the process with exit()
    from inside AppKit: the core would neither unhide what it hid nor
-   withdraw a pending approval. This handler, put in AppKit's place, sends
-   the process a SIGTERM instead, the stop path every other way out takes
-   (loop_shared.c's handler, then loop_gcd.m's signal source and finish). A
+   withdraw a pending approval. So this process's NSApplication is a
+   CUApplication, whose -terminate: sends the process a SIGTERM instead,
+   the stop path every other way out takes (loop_shared.c's handler, then
+   loop_gcd.m's signal source and finish), whoever calls it: AppKit's quit
+   handler, or code injected into the process that calls it directly. A
    signal to itself keeps the backend free of the loop's internals, and
    gives a quit exactly a SIGTERM's behaviour, during a tool too
-   (sys_stopping).
+   (sys_stopping). CUQuitHandler also takes AppKit's place as the quit
+   request's handler, so that the request goes straight to the stop path:
+   when -run's -finishLaunching announces that it will finish launching
+   (AppKit's handlers are in place by then, and no event has been taken),
+   and again when it has. CUApplication's -reportException: logs what
+   AppKit catches in the event loop, and prints it as AppKit would, which
+   it otherwise only prints and swallows.
 
-   It is a handler and not an application delegate answering
-   applicationShouldTerminate: on purpose: code that other software injects
-   into every app (such as "Goodbye", which quits an app when its last
-   window closes) hooks the delegate, and with one would quit the engine
-   each time the panel closed. With no delegate, nothing of ours calls
-   -terminate:. */
+   There is no application delegate, on purpose: code that other software
+   injects into every app (such as "Goodbye", which quits an app when its
+   last window closes) hooks the delegate's
+   applicationShouldTerminateAfterLastWindowClosed:, and with a delegate
+   would quit the engine each time the panel closed. The notifications
+   come to an observer, which is not a delegate. Nothing here sends to
+   super, which the compat guard cannot follow. */
 @interface CUQuitHandler : NSObject
 - (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply;
+- (void)launching:(NSNotification *)note;
 @end
+
+static id g_quit_handler;       /* kept for good: the manager does not retain it */
+
+/* Puts the handler in place of AppKit's. */
+static void take_quit_requests(void)
+{
+    if (!g_quit_handler) return;
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:g_quit_handler
+                                                       andSelector:@selector(quit:reply:)
+                                                     forEventClass:kCoreEventClass
+                                                        andEventID:kAEQuitApplication];
+}
 
 @implementation CUQuitHandler
 - (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply
@@ -408,26 +436,62 @@ void cu_backend_init(void)
     (void)reply;
     kill(getpid(), SIGTERM);
 }
+- (void)launching:(NSNotification *)note
+{
+    (void)note;
+    take_quit_requests();
+}
 @end
 
-static id g_quit_handler;       /* kept for good: the manager does not retain it */
+@interface CUApplication : NSApplication
+@end
 
-/* Puts the handler above in place of AppKit's, once AppKit has installed
-   its own (in -finishLaunching, from -run): this runs as the loop's first
-   main-queue work. */
-static void take_quit_requests(void *unused)
+@implementation CUApplication
+- (void)terminate:(id)sender
+{
+    (void)sender;
+    sys_log("-terminate: was called; taking the stop path");
+    kill(getpid(), SIGTERM);
+}
+- (void)reportException:(NSException *)exception
+{
+    log_exception("AppKit caught an exception", exception);
+}
+@end
+
+/* Makes the quit handler, and has it called as the event loop starts. */
+static void watch_for_launch(void)
+{
+    id h = [CUQuitHandler alloc];
+    if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
+    h = [(CUQuitHandler *)h init];
+    if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
+    g_quit_handler = h;
+    [[NSNotificationCenter defaultCenter] addObserver:g_quit_handler
+                                             selector:@selector(launching:)
+                                                 name:NSApplicationWillFinishLaunchingNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:g_quit_handler
+                                             selector:@selector(launching:)
+                                                 name:NSApplicationDidFinishLaunchingNotification
+                                               object:nil];
+}
+
+/* A process that may post events and read the pasteboard, without a Dock
+   icon or a menu bar, and the hosts as they are at start-up. Nothing may
+   ask for the shared application before this: the first to ask makes it,
+   and it must be a CUApplication. */
+void cu_backend_init(void)
 {
     @autoreleasepool {
-        id h = [CUQuitHandler alloc];
-        (void)unused;
-        if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
-        h = [(CUQuitHandler *)h init];
-        if (![h isKindOfClass:CLASS(CUQuitHandler)]) return;
-        g_quit_handler = h;
-        [[NSAppleEventManager sharedAppleEventManager] setEventHandler:g_quit_handler
-                                                           andSelector:@selector(quit:reply:)
-                                                         forEventClass:kCoreEventClass
-                                                            andEventID:kAEQuitApplication];
+        if (g_initialized) return;
+        g_initialized = true;
+        NSSetUncaughtExceptionHandler(log_uncaught);
+        (void)[CUApplication sharedApplication];
+        if (![[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyProhibited])
+            sys_log("AppKit refused the Prohibited activation policy at start-up");
+        watch_for_launch();
+        hosts_find();
     }
 }
 
@@ -435,7 +499,6 @@ static void take_quit_requests(void *unused)
    -stop:, so it does not return. */
 void cu_run_main_loop(void)
 {
-    dispatch_async_f(dispatch_get_main_queue(), NULL, take_quit_requests);
     [[NSApplication sharedApplication] run];
 }
 
@@ -2377,6 +2440,8 @@ bool cu_app_tier(const char *bundle_id, cu_tier *tier, unsigned *warnings, cu_er
 #define PANEL_MARGIN 20.0
 #define PANEL_GAP 8.0
 #define PANEL_INDENT 20.0
+#define PANEL_SCREEN_SHARE 0.8  /* the most of the screen's height the panel takes */
+#define PANEL_SCROLLER 16.0     /* room for a vertical scroller */
 
 static void panel_answer(bool allowed);
 
@@ -2409,6 +2474,15 @@ OUT_OF_LINE static bool set_policy(NSApplicationActivationPolicy policy)
     return [[NSApplication sharedApplication] setActivationPolicy:policy];
 }
 
+/* Back to no Dock icon or menu bar once the panel is down. Should AppKit
+   refuse, the process keeps the Accessory policy, which only lets it show
+   windows; the log says so. */
+static void back_to_prohibited(void)
+{
+    if (!set_policy(NSApplicationActivationPolicyProhibited))
+        sys_log("AppKit refused the Prohibited activation policy after the panel");
+}
+
 static id g_panel;              /* the open panel, retained; nil when none */
 static id g_panel_target;       /* its buttons' target and its delegate, kept */
 static id *g_panel_boxes;       /* its checkboxes: the apps', then the flags' */
@@ -2439,7 +2513,7 @@ OUT_OF_LINE static void panel_take_down(id p)
         [(NSPanel *)p orderOut:nil];
         [(NSPanel *)p autorelease];
     }
-    set_policy(NSApplicationActivationPolicyProhibited);
+    back_to_prohibited();
 }
 
 static void panel_answer(bool allowed)
@@ -2552,6 +2626,54 @@ static const char *tier_words(cu_tier tier)
     return "full access";
 }
 
+/* A plain view, autoreleased, of the size given; nil if AppKit gives back
+   something else. */
+OUT_OF_LINE static id new_view(CGFloat width, CGFloat height)
+{
+    id v = [NSView alloc];
+    if (![v isKindOfClass:CLASS(NSView)]) return nil;
+    v = [(NSView *)v initWithFrame:NSMakeRect(0, 0, width, height)];
+    if (![v isKindOfClass:CLASS(NSView)]) return nil;
+    [(NSView *)v autorelease];
+    return v;
+}
+
+/* The usable height of the main screen (below the menu bar, above the
+   Dock), in points, or 600 without one. */
+OUT_OF_LINE static CGFloat screen_height(void)
+{
+    id screen = [NSScreen mainScreen];
+    if (![screen isKindOfClass:CLASS(NSScreen)]) return 600.0;
+    return [(NSScreen *)screen visibleFrame].size.height;
+}
+
+/* Scrolls clip's document to its top. */
+OUT_OF_LINE static void scroll_to_top(id clip, CGFloat doc_height, CGFloat shown)
+{
+    if (![clip isKindOfClass:CLASS(NSClipView)]) return;
+    [(NSClipView *)clip scrollToPoint:NSMakePoint(0, doc_height - shown)];
+}
+
+/* Puts doc into view at the frame given, inside a scroll view with a
+   vertical scroller, scrolled to doc's top. False if AppKit gives back
+   something else. */
+OUT_OF_LINE static bool place_scrolling(id doc, id view, NSRect frame)
+{
+    id sv = [NSScrollView alloc];
+    if (![doc isKindOfClass:CLASS(NSView)] || ![sv isKindOfClass:CLASS(NSScrollView)]) return false;
+    sv = [(NSScrollView *)sv initWithFrame:frame];
+    if (![sv isKindOfClass:CLASS(NSScrollView)]) return false;
+    [(NSScrollView *)sv autorelease];
+    [(NSScrollView *)sv setHasVerticalScroller:YES];
+    [(NSScrollView *)sv setDrawsBackground:NO];
+    [(NSScrollView *)sv setBorderType:NSNoBorder];
+    [(NSScrollView *)sv setDocumentView:(NSView *)doc];
+    scroll_to_top([(NSScrollView *)sv contentView], [(NSView *)doc frame].size.height, frame.size.height);
+    [(NSScrollView *)sv reflectScrolledClipView:[(NSScrollView *)sv contentView]];
+    place(sv, view, frame);
+    return true;
+}
+
 /* The panel's rows, top to bottom, before they are placed. */
 typedef struct {
     id view;
@@ -2621,9 +2743,9 @@ static id new_panel(const cu_ask *ask)
     NSFont *body = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     NSFont *bold = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
     NSFont *small = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
-    CGFloat inner = PANEL_WIDTH - 2 * PANEL_MARGIN, h, total, y;
+    CGFloat inner = PANEL_WIDTH - 2 * PANEL_MARGIN, h, rows_height, buttons, shown, y;
     panel_rows rows, *r = &rows;
-    id content, box, allow, deny;
+    id content, doc, box, allow, deny;
     size_t i, k;
 
     /* the heading, the reason, each app and its three warnings at most,
@@ -2668,25 +2790,37 @@ static id new_panel(const cu_ask *ask)
         return nil;
     }
 
-    total = PANEL_MARGIN;
-    for (i = 0; i < r->n; i++) total += r->rows[i].gap + r->rows[i].height;
-    total += 16.0 + 32.0 + PANEL_MARGIN - 6.0;
-    content = [NSView alloc];
-    if (![content isKindOfClass:CLASS(NSView)]) { free(r->rows); return nil; }
-    content = [(NSView *)content initWithFrame:NSMakeRect(0, 0, PANEL_WIDTH, total)];
-    if (![content isKindOfClass:CLASS(NSView)]) { free(r->rows); return nil; }
-    [(NSView *)content autorelease];
-    y = total - PANEL_MARGIN;
+    /* The rows go in a view of their own (doc), above the buttons; when
+       they would make the panel taller than PANEL_SCREEN_SHARE of the
+       screen, that view scrolls, so the buttons always show. */
+    rows_height = PANEL_MARGIN;
+    for (i = 0; i < r->n; i++) rows_height += r->rows[i].gap + r->rows[i].height;
+    buttons = 16.0 + 32.0 + PANEL_MARGIN - 6.0;
+    shown = floor(screen_height() * PANEL_SCREEN_SHARE) - buttons;
+    if (shown < 120.0) shown = 120.0;
+    if (shown > rows_height) shown = rows_height;
+    doc = new_view(PANEL_WIDTH - (shown < rows_height ? PANEL_SCROLLER : 0), rows_height);
+    content = new_view(PANEL_WIDTH, shown + buttons);
+    if (!doc || !content) {
+        free(r->rows);
+        return nil;
+    }
+    y = rows_height;
     for (i = 0; i < r->n; i++) {
         y -= r->rows[i].gap + r->rows[i].height;
-        place(r->rows[i].view, content,
+        place(r->rows[i].view, doc,
               NSMakeRect(PANEL_MARGIN + r->rows[i].indent, y, inner - r->rows[i].indent, r->rows[i].height));
     }
     free(r->rows);
+    if (shown < rows_height) {
+        if (!place_scrolling(doc, content, NSMakeRect(0, buttons, PANEL_WIDTH, shown))) return nil;
+    } else {
+        place(doc, content, NSMakeRect(0, buttons, PANEL_WIDTH, rows_height));
+    }
     place(allow, content, NSMakeRect(PANEL_WIDTH - PANEL_MARGIN + 6.0 - 180.0, PANEL_MARGIN - 6.0, 180.0, 32.0));
     place(deny, content, NSMakeRect(PANEL_WIDTH - PANEL_MARGIN + 6.0 - 180.0 - 96.0, PANEL_MARGIN - 6.0, 96.0, 32.0));
 
-    return alloc_panel(PANEL_WIDTH, total, (NSView *)content);
+    return alloc_panel(PANEL_WIDTH, shown + buttons, (NSView *)content);
 }
 
 bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err)
@@ -2699,7 +2833,10 @@ bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *e
             return false;
         }
         CFRelease(session);
-        if (g_panel) panel_take_down(g_panel);
+        if (g_panel) {
+            cu_error_set(err, "a panel is already open");
+            return false;
+        }
         if (!g_panel_target) {
             target = [CUApprovalPanelTarget alloc];
             if (![target isKindOfClass:CLASS(CUApprovalPanelTarget)]) target = nil;
@@ -2719,7 +2856,7 @@ bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *e
             free(g_panel_boxes);
             g_panel_boxes = NULL;
             g_panel_nboxes = 0;
-            set_policy(NSApplicationActivationPolicyProhibited);
+            back_to_prohibited();
             cu_error_set(err, "the panel could not be made");
             return false;
         }

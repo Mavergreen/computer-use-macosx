@@ -1093,6 +1093,11 @@ bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *e
     yyjson_mut_obj_add_val(g_doc, p, "flags", flags);
     yyjson_mut_obj_add_uint(g_doc, p, "hide_count", ask->hide_count);
     if (!take("panel_open", p, &v, &canned, err) || !conv_void(v, err)) return false;
+    /* One panel at a time, as backend.h says: the open one stays. */
+    if (g_panel_open) {
+        cu_error_set(err, "a panel is already open");
+        return false;
+    }
     g_panel_open = true;
     g_panel_done = done;
     g_panel_ctx = ctx;

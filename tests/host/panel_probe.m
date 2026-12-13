@@ -15,11 +15,26 @@
    4. One app, withdrawn by cu_panel_close: done never runs.
    After each, the panel is off screen and the activation policy is back
    to Prohibited.
-   5. A quit Apple event (kAEQuitApplication, as a logout sends), sent to
+   Round 4 also opens a second panel while the first is up: it is refused
+   and the first stays, its done still to come.
+   5. Sixty apps, each with a warning: the panel fits the screen, the apps
+      scroll, and the buttons sit outside the scrolling list. "Deny".
+   6. An exception AppKit reports (-reportException:, as the event loop
+      does with one it catches) reaches the log (sys_log, here a buffer).
+   7. A quit Apple event (kAEQuitApplication, as a logout sends), sent to
       this process itself, must not exit the process from inside AppKit:
       it must take the engine's stop path, a SIGTERM to itself. The probe
       watches SIGTERM with a main-queue source, as loop_gcd.m does, and only
       that source prints PASS and exits.
+
+   A quit request must be taken by the engine's own quit handler, not
+   AppKit's (whose -terminate:, which logs, would also reach the stop
+   path). With an argument, only a quit, which must take the same path:
+   --terminate calls -[NSApp terminate:] directly, as code injected into
+   the process could; --early-quit has another process (this program, as
+   --send-quit PID) send the quit event as soon as this one can take
+   Apple events at all, as the event loop starts, so that it is among the
+   first events the loop takes.
 
    Prints "ok: ..." per check and "PASS" last, exiting 0, or "FAIL: ..."
    and exits 1. An exit with no PASS (AppKit's own exit) is a failure too.
@@ -29,6 +44,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 
 #include <signal.h>
+#include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,11 +53,22 @@
 #include "../../src/backend.h"
 #include "../../src/sys.h"
 
-/* The parts of sys.h and the core that the backend calls. */
+/* The parts of sys.h and the core that the backend calls. The log is
+   kept, for round 6. */
+static char g_log[8192];
 double sys_now(void) { return 0; }
 void sys_sleep(double seconds) { (void)seconds; }
 bool sys_stopping(void) { return false; }
-void sys_log(const char *fmt, ...) { (void)fmt; }
+void sys_log(const char *fmt, ...)
+{
+    va_list ap;
+    size_t n = strlen(g_log);
+    va_start(ap, fmt);
+    vsnprintf(g_log + n, sizeof g_log - n, fmt, ap);
+    va_end(ap);
+    n = strlen(g_log);
+    if (n + 1 < sizeof g_log) strcat(g_log, "\n");
+}
 void cu_error_set(cu_error *err, const char *fmt, ...)
 {
     va_list ap;
@@ -196,55 +223,177 @@ static void after(double seconds, dispatch_function_t f)
 
 static void on_sigterm(int sig) { (void)sig; }
 
+static const char *g_quit_what = "round 7: a quit request";
+
+static bool g_via_terminate;    /* the quit is to reach -terminate:, not only the quit handler */
+
+/* The quit took the stop path: by the engine's quit handler for a quit
+   request, so that -terminate: (which logs) was never reached, or by
+   -terminate: when the probe called it. */
 static void stopped(void *unused)
 {
+    bool terminated = strstr(g_log, "-terminate: was called") != NULL;
     (void)unused;
-    printf("ok: round 5: a quit request took the stop path (SIGTERM), not AppKit's exit\n");
+    if (terminated != g_via_terminate)
+        fail("%s reached the stop path %s -terminate:", g_quit_what, terminated ? "through" : "without");
+    printf("ok: %s took the stop path (SIGTERM), not AppKit's exit\n", g_quit_what);
     printf("PASS\n");
     exit(0);
 }
 
-/* A quit Apple event to this process. */
-static void send_quit(void)
+/* Watches for the SIGTERM a quit must send, as loop_gcd.m does. */
+static void watch_sigterm(void)
 {
-    ProcessSerialNumber self = { 0, kCurrentProcess };
+    static dispatch_source_t source;
+    signal(SIGTERM, on_sigterm);
+    source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler_f(source, stopped);
+    dispatch_resume(source);
+}
+
+/* A quit Apple event to the process with this pid (kCurrentProcess for
+   this one, which AppleEvents hands straight to the handler, there and
+   then). */
+static OSStatus quit_event(bool self_, pid_t pid)
+{
+    ProcessSerialNumber current = { 0, kCurrentProcess };
     AEAddressDesc target;
     AppleEvent event;
     OSStatus st;
-    if (AECreateDesc(typeProcessSerialNumber, &self, sizeof self, &target) != noErr)
-        fail("round 5: cannot address this process");
-    if (AECreateAppleEvent(kCoreEventClass, kAEQuitApplication, &target, kAutoGenerateReturnID, kAnyTransactionID,
-                           &event) != noErr)
-        fail("round 5: cannot make a quit event");
-    st = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
-    if (st != noErr) fail("round 5: sending the quit event failed (%d)", (int)st);
-    AEDisposeDesc(&event);
+    st = self_ ? AECreateDesc(typeProcessSerialNumber, &current, sizeof current, &target)
+               : AECreateDesc(typeKernelProcessID, &pid, sizeof pid, &target);
+    if (st != noErr) return st;
+    st = AECreateAppleEvent(kCoreEventClass, kAEQuitApplication, &target, kAutoGenerateReturnID, kAnyTransactionID,
+                            &event);
+    if (st == noErr) {
+        st = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
+        AEDisposeDesc(&event);
+    }
     AEDisposeDesc(&target);
+    return st;
+}
+
+static void send_quit(void)
+{
+    OSStatus st = quit_event(true, 0);
+    if (st != noErr) fail("sending the quit event failed (%d)", (int)st);
+}
+
+/* A quit from another process, as a logout's comes: this program run as
+   "--send-quit PID". A process can be sent Apple events only once it has
+   checked in, which -run does as it starts, so the sender tries every
+   10 ms, and its quit reaches the loop as soon as it can. */
+static void send_quit_from_outside(const char *self_path)
+{
+    char pid[32];
+    char *args[4];
+    pid_t kid;
+    snprintf(pid, sizeof pid, "%ld", (long)getpid());
+    args[0] = (char *)self_path;
+    args[1] = (char *)"--send-quit";
+    args[2] = pid;
+    args[3] = NULL;
+    if (posix_spawn(&kid, self_path, NULL, NULL, args, NULL) != 0) fail("cannot start the quit sender");
+}
+
+/* The sender: tries for 3 s, sleeping between tries. */
+static int send_quit_to(pid_t pid)
+{
+    OSStatus st = procNotFound;
+    int i;
+    for (i = 0; i < 300 && st == procNotFound; i++) {
+        st = quit_event(false, pid);
+        if (st == procNotFound) usleep(10000);
+    }
+    if (st != noErr) fprintf(stderr, "panel_probe: sending the quit event failed (%d)\n", (int)st);
+    return st == noErr ? 0 : 1;
 }
 
 static void quit_lost(void *unused)
 {
     (void)unused;
-    fail("round 5: the quit request neither took the stop path nor ended the process");
+    fail("%s neither took the stop path nor ended the process", g_quit_what);
+}
+
+static void round7(void *unused)
+{
+    (void)unused;
+    watch_sigterm();
+    send_quit();
+    after(2, quit_lost);
+}
+
+static void round6(void *unused)
+{
+    (void)unused;
+    if (![NSApp isKindOfClass:NSClassFromString(@"CUApplication")])
+        fail("round 6: the shared application is not the backend's CUApplication");
+    g_log[0] = 0;
+    [NSApp reportException:[NSException exceptionWithName:@"CUProbeException" reason:@"from the probe" userInfo:nil]];
+    if (!strstr(g_log, "CUProbeException: from the probe"))
+        fail("round 6: the reported exception is not in the log, which says:\n%s", g_log);
+    printf("ok: round 6: an exception AppKit reports reaches the log\n");
+    after(0.1, round7);
+}
+
+static void round5_check(void *unused)
+{
+    (void)unused;
+    check_closed(1);
+    if (!g_null) fail("round 5: \"Deny\" did not deny");
+    printf("ok: round 5: sixty apps scroll, and the panel and its buttons fit the screen\n");
+    after(0.1, round6);
+}
+
+/* Whether v lies inside an NSScrollView. */
+static bool in_scroll_view(NSView *v)
+{
+    for (; v; v = [v superview])
+        if ([v isKindOfClass:[NSScrollView class]]) return true;
+    return false;
 }
 
 static void round5(void *unused)
 {
-    static dispatch_source_t source;
+    static cu_ask_app many[60];
+    static char names[60][16];
+    NSMutableArray *buttons = [NSMutableArray array];
+    NSMutableString *text = [NSMutableString string];
+    NSPanel *p;
+    NSRect visible, frame, b;
+    NSButton *allow, *deny;
+    size_t i;
     (void)unused;
-    signal(SIGTERM, on_sigterm);
-    source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
-    dispatch_source_set_event_handler_f(source, stopped);
-    dispatch_resume(source);
-    send_quit();
-    after(2, quit_lost);
+    for (i = 0; i < 60; i++) {
+        snprintf(names[i], sizeof names[i], "App %02lu", (unsigned long)i);
+        many[i].bundle_id = "com.example.app";
+        many[i].name = names[i];
+        many[i].tier = CU_TIER_CLICK;
+        many[i].warnings = CU_WARN_COMMANDS;
+    }
+    open_panel(many, 60, NULL, 0);
+    p = check_open(buttons, text);
+    visible = [([p screen] ? [p screen] : [NSScreen mainScreen]) visibleFrame];
+    frame = [p frame];
+    if (frame.size.height > visible.size.height)
+        fail("round 5: the panel (%.0f high) is taller than the screen (%.0f)", frame.size.height, visible.size.height);
+    allow = button(buttons, @"Allow for this session");
+    deny = button(buttons, @"Deny");
+    if (in_scroll_view(allow) || in_scroll_view(deny)) fail("round 5: the buttons scroll with the apps");
+    if (!in_scroll_view(button(buttons, @"App 00")) || !in_scroll_view(button(buttons, @"App 59")))
+        fail("round 5: the apps are not in a scrolling list");
+    b = [allow convertRect:[allow bounds] toView:nil];
+    if (!NSContainsRect([[p contentView] frame], b)) fail("round 5: the Allow button is outside the panel");
+    [deny performClick:nil];
+    after(0.2, round5_check);
 }
 
 static void round4_check(void *unused)
 {
     (void)unused;
     check_closed(0);
-    printf("ok: round 4: cu_panel_close withdrew the panel without calling done\n");
+    printf("ok: round 4: a second panel was refused while one was up; cu_panel_close withdrew the panel "
+           "without calling done\n");
     after(0.1, round5);
 }
 
@@ -252,9 +401,19 @@ static void round4(void *unused)
 {
     NSMutableArray *buttons = [NSMutableArray array];
     NSMutableString *text = [NSMutableString string];
+    NSPanel *p;
+    cu_ask ask;
+    cu_error err;
     (void)unused;
     open_panel(TWO, 1, NULL, 0);
-    check_open(buttons, text);
+    p = check_open(buttons, text);
+    memset(&ask, 0, sizeof ask);
+    ask.client = "Second";
+    ask.reason = "";
+    ask.apps = TWO;
+    ask.napps = 2;
+    if (cu_panel_open(&ask, done, (void *)(intptr_t)99, &err)) fail("round 4: a second panel opened over the first");
+    if (the_panel() != p || g_calls) fail("round 4: the refused second panel disturbed the first");
     cu_panel_close();
     cu_panel_close();   /* a second withdrawal does nothing */
     after(0.2, round4_check);
@@ -349,9 +508,18 @@ static void timeout(void *unused)
     fail("the probe did not finish within 10 s");
 }
 
-int main(void)
+static void call_terminate(void *unused)
 {
-    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    (void)unused;
+    [NSApp terminate:nil];
+    after(2, quit_lost);
+}
+
+int main(int argc, char **argv)
+{
+    CFDictionaryRef session;
+    if (argc == 3 && strcmp(argv[1], "--send-quit") == 0) return send_quit_to((pid_t)atol(argv[2]));
+    session = CGSessionCopyCurrentDictionary();
     if (!session) {
         fprintf(stderr, "panel_probe: no window server session\n");
         return 77;
@@ -360,7 +528,21 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     cu_backend_init();
     g_front = front_pid();
-    dispatch_async_f(dispatch_get_main_queue(), NULL, round1);
+    if (argc == 2 && strcmp(argv[1], "--terminate") == 0) {
+        g_quit_what = "a direct -[NSApp terminate:]";
+        g_via_terminate = true;
+        watch_sigterm();
+        dispatch_async_f(dispatch_get_main_queue(), NULL, call_terminate);
+    } else if (argc == 2 && strcmp(argv[1], "--early-quit") == 0) {
+        g_quit_what = "a quit event from another process as the event loop starts";
+        watch_sigterm();
+        send_quit_from_outside(argv[0]);
+        after(2, quit_lost);
+    } else if (argc == 1) {
+        dispatch_async_f(dispatch_get_main_queue(), NULL, round1);
+    } else {
+        fail("usage: panel_probe [--terminate | --early-quit]");
+    }
     after(10, timeout);
     cu_run_main_loop();
     fail("cu_run_main_loop returned");
