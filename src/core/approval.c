@@ -255,6 +255,8 @@ static void on_panel(const bool *allow, void *ctx)
 {
     if (!g.asking || !g.panel_open || (uintptr_t)ctx != g_generation) return;
     g.panel_open = false;
+    sys_log("request_access: answered on the desktop panel (%s) after %.1f s", allow ? "allow" : "deny",
+            sys_now() - g.started);
     if (allow) apply(allow, NULL, "not allowed on the desktop");
     else deny_pending("denied on the desktop", true);
     finish(BY_PANEL, "answered on the desktop");
@@ -635,6 +637,8 @@ void approval_response(yyjson_val *msg)
         free(left_out);
     }
     free(why.s);
+    sys_log("request_access: answered in the client (%s) after %.1f s",
+            yyjson_is_str(action) ? yyjson_get_str(action) : error ? "error" : "no action", sys_now() - g.started);
     finish(BY_ELICITATION, "");
 }
 
@@ -656,6 +660,7 @@ void approval_fire(void)
     text why = { NULL, 0, 0 };
     if (!g.asking || sys_now() < g.deadline) return;
     text_putf(&why, "no answer within %g s", g_timeout);
+    sys_log("request_access: timed out after %.1f s with no answer", sys_now() - g.started);
     deny_pending(why.s, false);
     finish(BY_TIMEOUT, why.s);
     free(why.s);

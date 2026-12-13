@@ -335,6 +335,9 @@ re-expected it. The departures are:
   Allow then grants (`approval-elicit-cancel-at-once`). A cancel after 1 s
   ends the call as before (`approval-elicit-cancel-late`), and so does an
   instant one with no panel (`approval-elicit-cancel-at-once-no-panel`).
+- The server logs a line when an approval is settled: answered in the
+  client (its action and the seconds elapsed), answered on the panel
+  (allow or deny, and seconds), or timed out. The log is never compared.
 - With approvals off, `request_access` grants every app named at full: a
   name that means one app by its bundle id, and any other name as given,
   so nothing is denied as "no such app" or ambiguous; only a host is
