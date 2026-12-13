@@ -393,11 +393,11 @@ static bool hide_takes_off(const cu_window *w, size_t n, const char *const *keep
    is, so no no-host or approvals-off notice falls due. */
 static bool hide_apps_for(bool guard, bool *appeared, size_t *others, cu_error *err)
 {
-    cu_window *wins;
     const char *const *keep;
     const cu_tier *tiers;
-    size_t nhosts, nkeep, n, i, count = 0;
-    bool hide_others = !grants_off(), visible = false, host_shown = false;
+    cu_window *wins = NULL;
+    size_t nhosts, nkeep, n = 0, i, count = 0;
+    bool hide_others = !grants_off(), visible = false, host_shown = false, ok;
     cu_error ignored;
     if (appeared) *appeared = false;
     if (others) *others = 0;
@@ -405,24 +405,29 @@ static bool hide_apps_for(bool guard, bool *appeared, size_t *others, cu_error *
     if (guard ? !guarded_hosts(&nhosts, err) : !hosts_refresh(err)) return false;
     if (!guard) nhosts = g_session.nhosts;
     nkeep = grants_list(&keep, &tiers);
-    /* With others, every window is asked for; without, only the hosts',
-       and with neither nothing on screen is to go. */
+    /* With others, every window is asked for, and the list goes to the
+       hide, which then need not ask again; without, only the hosts', and
+       with neither nothing on screen is to go. */
     if (nhosts || hide_others) {
         if (cu_list_window_locations(hide_others ? NULL : g_session.hosts, hide_others ? 0 : nhosts, &wins, &n,
                                      &ignored)) {
             visible = hide_takes_off(wins, n, keep, nkeep, hide_others, &host_shown);
-            for (i = 0; i < n; i++) {
-                free(wins[i].bundle_id);
-                free(wins[i].owner_name);
-                free(wins[i].title);
-            }
-            free(wins);
         } else {
+            wins = NULL;
+            n = 0;
             visible = true;   /* hiding twice is harmless */
             host_shown = nhosts > 0;
         }
     }
-    if (!still_going(err) || !cu_hide_apps(keep, nkeep, hide_others, &count, err)) return false;
+    ok = still_going(err) &&
+         cu_hide_apps(keep, nkeep, hide_others, hide_others ? wins : NULL, hide_others ? n : 0, &count, err);
+    for (i = 0; i < n; i++) {
+        free(wins[i].bundle_id);
+        free(wins[i].owner_name);
+        free(wins[i].title);
+    }
+    free(wins);
+    if (!ok) return false;
     if (count) g_session.we_hid = true;
     if (visible) sys_sleep(0.15);   /* let the window server redraw without them */
     if (appeared) *appeared = host_shown && count > 0;

@@ -265,7 +265,13 @@ static host_found g_hosts;      /* sticky: see host_merge */
 static bool g_hosts_fixed;      /* CU_MAVERICKS_HOST named them */
 static bool g_hosts_logged;     /* the start-up line is written */
 static char *g_hosts_why;       /* the last incomplete walk's reason, logged */
-static char **g_hidden;         /* the apps cu_hide_apps hid, by bundle id */
+/* An app instance cu_hide_apps hid; fresh: hidden by the call in hand. */
+typedef struct {
+    char *bundle_id;
+    pid_t pid;
+    bool fresh;
+} hidden_app;
+static hidden_app *g_hidden;    /* the instances cu_hide_apps hid */
 static size_t g_nhidden;
 
 /* The hosts' bundle ids joined with ", ", for the log; malloc'd. */
@@ -1427,17 +1433,29 @@ OUT_OF_LINE static id running_with_bundle(const char *bundle_id)
 
 #ifdef CU_BACKEND_RECORD_EVENTS
 /* tests/backend/logic_test.c builds the backend with this defined, and
-   stands in for the running apps: whether one with this bundle id runs and
-   is hidden, hiding or showing it, and the i-th app with a window on
-   screen. */
-bool backend_fake_app(const char *bundle_id, bool *is_hidden);
-bool backend_fake_hide(const char *bundle_id, bool hide);
+   stands in for the running apps: the i-th running instance of a bundle
+   id (its pid), whether that instance runs and is hidden, hiding or
+   showing it, and the i-th app with a window on screen. */
+bool backend_fake_instance(const char *bundle_id, size_t i, pid_t *pid);
+bool backend_fake_app(pid_t pid, const char *bundle_id, bool *is_hidden);
+bool backend_fake_hide(pid_t pid, const char *bundle_id, bool hide);
 bool backend_fake_shown(size_t i, const char **bundle_id);
 void backend_find_hosts(void);
-static bool app_running(const char *bundle_id, bool *is_hidden) { return backend_fake_app(bundle_id, is_hidden); }
-static bool app_hide(const char *bundle_id) { return backend_fake_hide(bundle_id, true); }
-static bool app_unhide(const char *bundle_id) { return backend_fake_hide(bundle_id, false); }
-static char **shown_apps(size_t *n)
+static pid_t *app_instances(const char *bundle_id, size_t *n)
+{
+    pid_t *pids = xmalloc(sizeof *pids), pid;
+    *n = 0;
+    while (backend_fake_instance(bundle_id, *n, &pid)) {
+        pids = realloc(pids, (*n + 1) * sizeof *pids);
+        if (!pids) abort();
+        pids[(*n)++] = pid;
+    }
+    return pids;
+}
+static bool inst_state(pid_t pid, const char *bundle_id, bool *is_hidden) { return backend_fake_app(pid, bundle_id, is_hidden); }
+static bool inst_hide(pid_t pid, const char *bundle_id) { return backend_fake_hide(pid, bundle_id, true); }
+static bool inst_unhide(pid_t pid, const char *bundle_id) { return backend_fake_hide(pid, bundle_id, false); }
+static char **shown_apps_now(size_t *n)
 {
     char **out = xmalloc(0);
     const char *b;
@@ -1477,12 +1495,41 @@ OUT_OF_LINE static bool unhide_app(id a)
     return true;
 }
 
-/* The running app with this bundle id: whether there is one and it is
-   hidden, and hiding or showing it; false when none runs. */
-static bool app_running(const char *bundle_id, bool *is_hidden) { return app_state(running_with_bundle(bundle_id), is_hidden); }
-static bool app_hide(const char *bundle_id) { return hide_app(running_with_bundle(bundle_id)); }
-static bool app_unhide(const char *bundle_id) { return unhide_app(running_with_bundle(bundle_id)); }
-static char **shown_apps(size_t *n);
+/* Adds a's pid to *pids when a is a running application with this bundle
+   id. */
+OUT_OF_LINE static void add_instance(id a, const char *bundle_id, pid_t **pids, size_t *n)
+{
+    if (![a isKindOfClass:CLASS(NSRunningApplication)] || !app_has_bundle(a, bundle_id)) return;
+    *pids = realloc(*pids, (*n + 1) * sizeof **pids);
+    if (!*pids) abort();
+    (*pids)[(*n)++] = [a processIdentifier];
+}
+
+/* The pids of every running instance of the app with this bundle id (an
+   app can run more than once, as with open -n), malloc'd.
+   runningApplications is run-loop-cached: pump first. */
+static pid_t *app_instances(const char *bundle_id, size_t *n)
+{
+    pid_t *pids = xmalloc(sizeof *pids);
+    *n = 0;
+    for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) add_instance(a, bundle_id, &pids, n);
+    return pids;
+}
+
+/* The running application with this pid, if it has this bundle id (a pid
+   can be reused), or nil. */
+OUT_OF_LINE static id instance(pid_t pid, const char *bundle_id)
+{
+    id a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    return app_has_bundle(a, bundle_id) ? a : nil;
+}
+
+/* One instance of an app: whether it still runs and is hidden, and hiding
+   or showing it; false when it no longer runs. */
+static bool inst_state(pid_t pid, const char *bundle_id, bool *is_hidden) { return app_state(instance(pid, bundle_id), is_hidden); }
+static bool inst_hide(pid_t pid, const char *bundle_id) { return hide_app(instance(pid, bundle_id)); }
+static bool inst_unhide(pid_t pid, const char *bundle_id) { return unhide_app(instance(pid, bundle_id)); }
+static char **shown_apps_now(size_t *n);
 #endif
 
 /* a's name for people, "" when it has none or is not a running
@@ -1500,12 +1547,21 @@ OUT_OF_LINE static char *app_bundle(id a)
     return text_of([a bundleIdentifier], NULL);
 }
 
-static bool was_hidden(const char *bundle_id)
+/* The record of the instance the engine hid, or NULL. */
+static hidden_app *hidden_record(const char *bundle_id, pid_t pid)
 {
     size_t i;
     for (i = 0; i < g_nhidden; i++)
-        if (strcmp(g_hidden[i], bundle_id) == 0) return true;
-    return false;
+        if (g_hidden[i].pid == pid && strcmp(g_hidden[i].bundle_id, bundle_id) == 0) return &g_hidden[i];
+    return NULL;
+}
+
+/* Drops the i-th record. */
+static void forget_hidden(size_t i)
+{
+    free(g_hidden[i].bundle_id);
+    memmove(&g_hidden[i], &g_hidden[i + 1], (g_nhidden - i - 1) * sizeof *g_hidden);
+    g_nhidden--;
 }
 
 static bool named_in(const char *bundle_id, const char *const *list, size_t n)
@@ -1521,48 +1577,108 @@ static bool is_host(const char *bundle_id)
     return named_in(bundle_id, (const char *const *)g_hosts.bundles, g_hosts.n);
 }
 
-/* Hides one app. Only an app it hid itself, and that took the hide, is
-   recorded, for cu_unhide_apps to show again: one the user had hidden
-   already stays theirs, and stays hidden after the idle unhide and at
-   exit, and one that refused stays on screen and is not the engine's to
-   show. One the engine hid before and the user showed again is hidden
-   again, and is still the engine's. */
+/* Hides every running instance of one app. Only an instance it hid
+   itself, and that took the hide, is recorded, for cu_unhide_apps to show
+   again: one the user had hidden already stays theirs, and stays hidden
+   after the idle unhide and at exit, and one that refused stays on screen
+   and is not the engine's to show. One the engine hid before and the user
+   showed again is hidden again, and is still the engine's. A hide this
+   call made marks its record fresh: isHidden says so only once the run
+   loop has run. */
 static void hide_one(const char *b)
 {
-    bool already = false;
-    if (!app_running(b, &already)) return;
-    if (was_hidden(b)) {
-        app_hide(b);
-        return;
+    size_t n, i;
+    pid_t *pids = app_instances(b, &n);
+    for (i = 0; i < n; i++) {
+        bool already = false;
+        hidden_app *h;
+        if (!inst_state(pids[i], b, &already)) continue;
+        if ((h = hidden_record(b, pids[i])) != NULL) {
+            if (inst_hide(pids[i], b)) h->fresh = true;
+            continue;
+        }
+        if (already || !inst_hide(pids[i], b)) continue;
+        g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
+        if (!g_hidden) abort();
+        g_hidden[g_nhidden].bundle_id = xstrdup(b);
+        g_hidden[g_nhidden].pid = pids[i];
+        g_hidden[g_nhidden++].fresh = true;
     }
-    if (already || !app_hide(b)) return;
-    g_hidden = realloc(g_hidden, (g_nhidden + 1) * sizeof *g_hidden);
-    if (!g_hidden) abort();
-    g_hidden[g_nhidden++] = xstrdup(b);
+    free(pids);
 }
 
-/* Shows, and forgets, every app the engine hid that keep now names and
-   that is not a host: granted since it was hidden. */
+/* Shows, and forgets, every instance the engine hid of an app keep now
+   names that is not a host: granted since it was hidden. */
 static void show_granted(const char *const *keep, size_t nkeep)
 {
-    size_t i = 0, k;
+    size_t i = 0;
     while (i < g_nhidden) {
-        if (!named_in(g_hidden[i], keep, nkeep) || is_host(g_hidden[i])) {
+        if (!named_in(g_hidden[i].bundle_id, keep, nkeep) || is_host(g_hidden[i].bundle_id)) {
             i++;
             continue;
         }
-        app_unhide(g_hidden[i]);
-        free(g_hidden[i]);
-        for (k = i + 1; k < g_nhidden; k++) g_hidden[k - 1] = g_hidden[k];
-        g_nhidden--;
+        inst_unhide(g_hidden[i].pid, g_hidden[i].bundle_id);
+        forget_hidden(i);
     }
 }
 
+/* Forgets the instances the engine hid that have quit since: there is
+   nothing left to show, and their pid may come back as another app's. */
+static void forget_quit(void)
+{
+    size_t i = 0;
+    bool hidden;
+    while (i < g_nhidden) {
+        if (inst_state(g_hidden[i].pid, g_hidden[i].bundle_id, &hidden)) i++;
+        else forget_hidden(i);
+    }
+}
+
+/* The other apps the engine has hidden now, each once: an app, not a
+   host, with an instance on record that is hidden, by isHidden or by a
+   hide in this call (fresh). One the person showed again that shows no
+   window, so that this call did not hide it again, is not. */
+static size_t others_hidden(void)
+{
+    size_t i, k, count = 0;
+    bool *counts = xmalloc((g_nhidden + 1) * sizeof *counts), hidden, seen;
+    for (i = 0; i < g_nhidden; i++) {
+        counts[i] = !is_host(g_hidden[i].bundle_id) &&
+                    inst_state(g_hidden[i].pid, g_hidden[i].bundle_id, &hidden) && (hidden || g_hidden[i].fresh);
+        if (!counts[i]) continue;
+        seen = false;
+        for (k = 0; k < i && !seen; k++) seen = counts[k] && strcmp(g_hidden[k].bundle_id, g_hidden[i].bundle_id) == 0;
+        if (!seen) count++;
+    }
+    free(counts);
+    return count;
+}
+
+/* The bundle ids, each once and malloc'd, of the apps with a hideable
+   window among the windows given. */
+static char **apps_of_windows(const cu_window *w, size_t nw, size_t *n)
+{
+    char **out = xmalloc((nw + 1) * sizeof *out);
+    size_t i, k;
+    bool dup;
+    *n = 0;
+    for (i = 0; i < nw; i++) {
+        if (!w[i].hideable || !w[i].bundle_id) continue;
+        dup = false;
+        for (k = 0; k < *n && !dup; k++) dup = strcmp(out[k], w[i].bundle_id) == 0;
+        if (!dup) out[(*n)++] = xstrdup(w[i].bundle_id);
+    }
+    return out;
+}
+
 /* The hosts first, whether or not keep names them, then, with others,
-   every app showing a window that keep does not name (shown_apps leaves
-   this process out). An app the user hid shows no window, so it is never
-   among them. An app the engine hid that keep names now is shown again. */
-bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err)
+   every app showing a hideable window that keep does not name: among the
+   windows given, or, with none, those on screen now (shown_apps_now
+   leaves this process out). An app the user hid shows no window, so it
+   is never among them. An app the engine hid that keep names now is shown
+   again. */
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, const cu_window *shown_windows,
+                  size_t nshown, size_t *count, cu_error *err)
 {
     @autoreleasepool {
         size_t i, n = 0;
@@ -1571,29 +1687,26 @@ bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *co
         *count = 0;
         if (!g_hosts.n && !others) return true;
         pump(0.05);
+        forget_quit();
+        for (i = 0; i < g_nhidden; i++) g_hidden[i].fresh = false;
         for (i = 0; i < g_hosts.n; i++) hide_one(g_hosts.bundles[i]);
         *count = g_hosts.n;
         if (!others) return true;
         show_granted(keep, nkeep);
-        shown = shown_apps(&n);
+        shown = shown_windows ? apps_of_windows(shown_windows, nshown, &n) : shown_apps_now(&n);
         for (i = 0; i < n; i++) {
             if (!named_in(shown[i], keep, nkeep) && !is_host(shown[i])) hide_one(shown[i]);
             free(shown[i]);
         }
         free(shown);
-        /* The others the engine hid that still run. Not isHidden: it
-           changes only when the run loop next runs, after this call. */
-        for (i = 0; i < g_nhidden; i++) {
-            bool hidden;
-            if (!is_host(g_hidden[i]) && app_running(g_hidden[i], &hidden)) (*count)++;
-        }
+        *count += others_hidden();
         return true;
     }
 }
 
-/* Every app cu_hide_apps hid, host or not by now: a tmux client that has
-   detached since still has its terminal hidden, and an app granted since
-   is shown too. */
+/* Every instance cu_hide_apps hid, host or not by now: a tmux client that
+   has detached since still has its terminal hidden, and an app granted
+   since is shown too. */
 bool cu_unhide_apps(cu_error *err)
 {
     @autoreleasepool {
@@ -1602,8 +1715,8 @@ bool cu_unhide_apps(cu_error *err)
         if (!g_nhidden) return true;
         pump(0.05);
         for (i = 0; i < g_nhidden; i++) {
-            app_unhide(g_hidden[i]);
-            free(g_hidden[i]);
+            inst_unhide(g_hidden[i].pid, g_hidden[i].bundle_id);
+            free(g_hidden[i].bundle_id);
         }
         free(g_hidden);
         g_hidden = NULL;
@@ -1766,16 +1879,18 @@ bool keys_window_hideable(int64_t layer, double alpha, bool own, const char *own
 
 #ifndef CU_BACKEND_RECORD_EVENTS
 /* The bundle ids of the apps with a hideable window on screen
-   (keys_window_hideable), each once, malloc'd. */
-static char **shown_apps(size_t *n)
+   (keys_window_hideable), each once, malloc'd; each pid's application is
+   looked up once. cu_hide_apps asks only when the core has no window
+   list of its own to give. */
+static char **shown_apps_now(size_t *n)
 {
     CFArrayRef raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly |
                                                     kCGWindowListExcludeDesktopElements,
                                                 kCGNullWindowID);
     CFIndex i, total = raw ? CFArrayGetCount(raw) : 0;
-    char **out = xmalloc((size_t)total * sizeof *out);
-    pid_t self = getpid();
-    size_t k;
+    char **out = xmalloc(((size_t)total + 1) * sizeof *out);
+    pid_t self = getpid(), *asked = xmalloc(((size_t)total + 1) * sizeof *asked);
+    size_t k, nasked = 0;
     *n = 0;
     for (i = 0; i < total; i++) {
         CFTypeRef w = CFArrayGetValueAtIndex(raw, i);
@@ -1785,6 +1900,11 @@ static char **shown_apps(size_t *n)
         bool dup = false;
         /* The cheap tests first: bundle_of_pid asks AppKit. */
         if (!keys_window_hideable(layer, info_num(w, kCGWindowAlpha, 1.0), pid == self, "-")) continue;
+        /* A pid asked about already is settled: its app is listed, or has
+           no bundle id or is furniture, whatever the window. */
+        for (k = 0; k < nasked && !dup; k++) dup = asked[k] == pid;
+        if (dup) continue;
+        asked[nasked++] = pid;
         b = bundle_of_pid(pid);
         if (!keys_window_hideable(layer, 1.0, false, b)) {
             free(b);
@@ -1794,6 +1914,7 @@ static char **shown_apps(size_t *n)
         if (dup) free(b);
         else out[(*n)++] = b;
     }
+    free(asked);
     if (raw) CFRelease(raw);
     return out;
 }

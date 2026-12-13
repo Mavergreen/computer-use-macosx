@@ -130,15 +130,21 @@ bool cu_parse_modifiers(const char *text, size_t len, uint64_t *mods, cu_error *
 bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *err);
 /* Hides the hosts (every host cu_hosts last returned, even one in keep),
    and when others is true every app with a hideable on-screen window
-   (cu_window's rule; regular or LSUIElement) that is not in keep. Never hides,
-   or later unhides, an app the user had hidden; one the engine hid and the
-   user showed again is hidden again. *count: how many apps are hidden now,
-   the hosts each counted (hidden by either, or not running) and then every
-   other app the engine has hidden, so that *count less the number of hosts
-   is the other apps hidden. */
-bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err);
-/* Unhides every app the engine hid, whether or not it is still a host or
-   still ungranted. */
+   (cu_window's rule; regular or LSUIElement) that is not in keep: every
+   running instance of each. Never hides, or later unhides, an instance
+   the user had hidden; one the engine hid and the user showed again is
+   hidden again. shown, when not NULL, is the nshown windows
+   cu_list_window_locations(NULL, 0) gave the caller just now: the backend
+   takes the apps to hide from it instead of asking the window server
+   again; NULL makes it ask. *count: how many apps are hidden now, the
+   hosts each counted (hidden by either, or not running) and then every
+   other app the engine has hidden that still runs and is still hidden
+   (or was hidden by this call), each once, so that *count less the number
+   of hosts is the other apps hidden. */
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, const cu_window *shown, size_t nshown,
+                  size_t *count, cu_error *err);
+/* Unhides every app instance the engine hid, whether or not it is still a
+   host or still ungranted. */
 bool cu_unhide_apps(cu_error *err);
 /* The hosts' names for people, joined ("Terminal", "Terminal and iTerm2",
    "A, B and C"), or "" when none has one. */

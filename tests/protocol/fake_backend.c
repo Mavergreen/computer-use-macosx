@@ -964,12 +964,17 @@ bool cu_open_application(const char *app, size_t len, cu_launch *out, cu_error *
     return take("open_application", p, &v, &canned, err) && conv_launch(v, out, err);
 }
 
-bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, size_t *count, cu_error *err)
+/* The windows the core hands over are not logged: Python had no such
+   parameter, and the core's list_window_locations call shows them. */
+bool cu_hide_apps(const char *const *keep, size_t nkeep, bool others, const cu_window *shown, size_t nshown,
+                  size_t *count, cu_error *err)
 {
     yyjson_mut_val *p = params(), *ids = yyjson_mut_arr(g_doc);
     yyjson_val *v;
     bool canned;
     size_t i;
+    (void)shown;
+    (void)nshown;
     for (i = 0; i < nkeep; i++) yyjson_mut_arr_add_strcpy(g_doc, ids, keep[i]);
     yyjson_mut_obj_add_val(g_doc, p, "keep", ids);
     yyjson_mut_obj_add_bool(g_doc, p, "others", others);
