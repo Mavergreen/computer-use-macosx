@@ -1,0 +1,14 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":\"cu-elicit-1\",\"method\":\"elicitation/create\",\"params\":{\"message\":\"Codex asks to use this app on this Mac for this session:\\n- TextEdit (com.apple.TextEdit): full control\\nWhy: Edit a note.\\nWhile it works, 0 other apps will be hidden.\\nThe same question is on the Mac's screen; the first answer counts.\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"com.apple.TextEdit\":{\"type\":\"boolean\",\"title\":\"Allow TextEdit (full)\",\"default\":false}}}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"note\\\": \\\"\\\", \\\"granted\\\": [], \\\"screenshotFiltering\\\": \\\"hide\\\", \\\"denied\\\": [{\\\"app\\\": \\\"com.apple.TextEdit\\\", \\\"reason\\\": \\\"cancelled\\\"}]}\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["list_window_locations", {"bundle_ids": []}],
+["panel_open", {"apps": ["com.apple.TextEdit"], "flags": [], "hide_count": 0}]
+],
+"exit": 0
+}

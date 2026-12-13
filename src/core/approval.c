@@ -57,6 +57,8 @@ static struct {
     bool eliciting;             /* an elicitation/create awaits its answer */
     char elicit_id[32];
     double deadline;
+    double started;             /* when the call began waiting */
+    double elicit_sent;         /* when the elicitation went out */
 } g;
 
 static unsigned g_generation;   /* tells a panel's done which approval it answers */
@@ -323,6 +325,7 @@ static void send_elicitation(const cu_ask *ask)
     core_write(doc);
     yyjson_mut_doc_free(doc);
     g.eliciting = true;
+    g.elicit_sent = sys_now();
 }
 
 static bool is_host(const char *bundle_id)
@@ -511,7 +514,8 @@ bool approval_request_access(yyjson_val *args, tool_out *out, cu_error *err)
         free(t.s);
     } else if (g.napps || g.nflags) {
         g.asking = true;
-        g.deadline = sys_now() + g_timeout;
+        g.started = sys_now();
+        g.deadline = g.started + g_timeout;
         return true;
     }
     reply = reply_text(&n);
@@ -603,6 +607,14 @@ void approval_response(yyjson_val *msg)
     } else if (str_is(action, "decline")) {
         deny_pending("declined", false);
     } else if (str_is(action, "cancel")) {
+        /* A cancel at once means the client could not ask (it announced
+           elicitation and showed nothing), not that the person refused:
+           the panel still may get an answer, until the timeout. */
+        if (g.panel_open && sys_now() - g.elicit_sent < 1.0) {
+            sys_log("request_access: client cancelled at once; waiting for the desktop panel");
+            free(why.s);
+            return;
+        }
         deny_pending("cancelled", false);
     } else if (!str_is(action, "accept")) {
         text_puts(&why, "the client's answer has an unknown action: ");
