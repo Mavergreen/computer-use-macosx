@@ -35,6 +35,12 @@ void fake_stream_calls(FILE *f);
    with no panel open, nothing happens. False, with err set, when v is
    neither or has the wrong length. */
 bool fake_panel_answer(yyjson_val *v, cu_error *err);
+/* An answer, as fake_panel_answer takes, reaching the panel that closed
+   last (answered or withdrawn) after it closed, as a click AppKit had
+   queued could: its done runs again, with that panel's ctx, even while a
+   newer panel is open. False, with err set, when no panel has closed or
+   v is not an answer of its length. */
+bool fake_panel_late(yyjson_val *v, cu_error *err);
 void fake_advance(double seconds);
 double fake_now(void);
 

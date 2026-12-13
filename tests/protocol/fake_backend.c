@@ -11,7 +11,9 @@
    last text written, and wait and hold_key advance the virtual clock.
    resolve_app's default, null, is a rule rather than a result: see
    conv_matches. panel_open keeps its done for fake_panel_answer, and
-   panel_close is logged only while a panel is open. hide_apps's count,
+   the last closed panel's for fake_panel_late; it refuses while a panel
+   is open, as backend.h says, and panel_close is logged only while a
+   panel is open. hide_apps's count,
    when its result leaves it out, is the number of hosts, as when only
    they are hidden. hide_host and unhide_host are Python's calls, which
    hide_apps and unhide_apps replaced: still canned for its recordings.
@@ -593,6 +595,11 @@ static bool g_panel_open;
 static cu_panel_done g_panel_done;
 static void *g_panel_ctx;
 static size_t g_panel_answers;
+/* The panel that closed last (answered or withdrawn), for
+   fake_panel_late; g_late_done NULL when none has. */
+static cu_panel_done g_late_done;
+static void *g_late_ctx;
+static size_t g_late_answers;
 
 static void hosts_free(void)
 {
@@ -701,6 +708,7 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     memset(g_used, 0, sizeof g_used);
     g_clock = 1000.0;
     g_panel_open = false;
+    g_late_done = NULL;
 
     yyjson_obj_iter_init(defaults, &it);
     while ((key = yyjson_obj_iter_next(&it)) != NULL) {
@@ -1081,6 +1089,15 @@ bool cu_wait(int64_t ms, cu_error *err)
     return true;
 }
 
+/* The open panel is gone; its done stays reachable by fake_panel_late. */
+static void panel_closed(void)
+{
+    g_panel_open = false;
+    g_late_done = g_panel_done;
+    g_late_ctx = g_panel_ctx;
+    g_late_answers = g_panel_answers;
+}
+
 bool cu_panel_open(const cu_ask *ask, cu_panel_done done, void *ctx, cu_error *err)
 {
     yyjson_mut_val *p = params(), *apps = yyjson_mut_arr(g_doc), *flags = yyjson_mut_arr(g_doc);
@@ -1111,46 +1128,77 @@ void cu_panel_close(void)
     bool canned;
     cu_error ignored;
     if (!g_panel_open) return;
-    g_panel_open = false;
+    panel_closed();
     take("panel_close", params(), &v, &canned, &ignored);
+}
+
+/* A panel answer as the done takes it: *allow NULL for "deny", else a
+   malloc'd list of *n booleans. */
+static bool panel_parse(yyjson_val *v, bool **allow, size_t *n, cu_error *err)
+{
+    yyjson_val *item;
+    yyjson_arr_iter it;
+    *allow = NULL;
+    *n = 0;
+    if (yyjson_is_str(v) && strcmp(yyjson_get_str(v), "deny") == 0) return true;
+    if (yyjson_is_arr(v)) {
+        *allow = malloc((yyjson_arr_size(v) + 1) * sizeof **allow);
+        if (!*allow) abort();
+        yyjson_arr_iter_init(v, &it);
+        while ((item = yyjson_arr_iter_next(&it)) != NULL) {
+            if (!yyjson_is_bool(item)) break;
+            (*allow)[(*n)++] = yyjson_get_bool(item);
+        }
+        if (!item) return true;
+        free(*allow);
+        *allow = NULL;
+    }
+    cu_error_set(err, "a panel answer must be a list of true and false, or \"deny\"");
+    return false;
+}
+
+/* Runs done with the answer, once its length is the panel's. */
+static bool panel_deliver(cu_panel_done done, void *ctx, size_t answers, const bool *allow, size_t n, cu_error *err)
+{
+    if (allow && n != answers) {
+        cu_error_set(err, "the panel asks %lu question(s), but the answer has %lu", (unsigned long)answers,
+                     (unsigned long)n);
+        return false;
+    }
+    done(allow, ctx);
+    return true;
 }
 
 bool fake_panel_answer(yyjson_val *v, cu_error *err)
 {
-    bool *allow = NULL;
-    yyjson_val *item;
-    yyjson_arr_iter it;
-    size_t i = 0;
-    if (yyjson_is_arr(v)) {
-        allow = malloc((yyjson_arr_size(v) + 1) * sizeof *allow);
-        if (!allow) abort();
-        yyjson_arr_iter_init(v, &it);
-        while ((item = yyjson_arr_iter_next(&it)) != NULL) {
-            if (!yyjson_is_bool(item)) {
-                free(allow);
-                cu_error_set(err, "a panel answer must be a list of true and false, or \"deny\"");
-                return false;
-            }
-            allow[i++] = yyjson_get_bool(item);
-        }
-    } else if (!(yyjson_is_str(v) && strcmp(yyjson_get_str(v), "deny") == 0)) {
-        cu_error_set(err, "a panel answer must be a list of true and false, or \"deny\"");
-        return false;
-    }
+    bool *allow, ok;
+    size_t n;
+    if (!panel_parse(v, &allow, &n, err)) return false;
     if (!g_panel_open) {
         free(allow);
         return true;
     }
-    if (allow && i != g_panel_answers) {
+    /* A wrong length is refused before the panel closes. */
+    ok = !(allow && n != g_panel_answers);
+    if (ok) panel_closed();
+    ok = panel_deliver(g_panel_done, g_panel_ctx, g_panel_answers, allow, n, err);
+    free(allow);
+    return ok;
+}
+
+bool fake_panel_late(yyjson_val *v, cu_error *err)
+{
+    bool *allow, ok;
+    size_t n;
+    if (!panel_parse(v, &allow, &n, err)) return false;
+    if (!g_late_done) {
         free(allow);
-        cu_error_set(err, "the panel asks %lu question(s), but the answer has %lu",
-                     (unsigned long)g_panel_answers, (unsigned long)i);
+        cu_error_set(err, "no panel has closed for a late answer to reach");
         return false;
     }
-    g_panel_open = false;
-    g_panel_done(allow, g_panel_ctx);
+    ok = panel_deliver(g_late_done, g_late_ctx, g_late_answers, allow, n, err);
     free(allow);
-    return true;
+    return ok;
 }
 
 /* ---- sys.h: the files half ------------------------------------------------ */

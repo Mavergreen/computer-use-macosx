@@ -219,8 +219,13 @@ re-expected it. The departures are:
   `type`, `key` and `hold_key`; `left_mouse_up` is never refused. The
   pointer tools then check the app owning what is at the point
   (`cu_owner_at_point`, which replaced `cu_host_window_at_point`); an owner
-  the backend cannot tell is refused as "An unknown window", and an
-  unknown frontmost app as "An app this server cannot identify". Python
+  the backend cannot tell is refused as "An unknown window is at these
+  coordinates; it cannot be approved, ...", and an unknown frontmost app
+  as "An app this server cannot identify is in front; it cannot be
+  approved, ...": neither advises `request_access`, which can never grant
+  what has no bundle id; each names the way forward (a granted app in
+  front, or other coordinates) and `CU_MAVERICKS_APPROVALS=off`
+  (`enforce-focus`, `enforce-point`). Python
   typed into an unknown frontmost app, as its host guard let it through:
   `host-guard` (id 22), `framing` (id 22) and `simple-host` (ids 6 and 7)
   now record that refusal, with Python's recording under `recorded`;
@@ -266,7 +271,8 @@ re-expected it. The departures are:
   app hides first too, unguarded, so that an app the engine hid before it
   was granted is shown again (`hide-granted`; `client-text`,
   `enforce-open`, `simple-tools`, `tools-basic`,
-  `tools-list-nonascii-app`, `unicode` gain the calls).
+  `tools-list-nonascii-app`, `unicode` gain the calls). With approvals off
+  it hides nothing, as before approvals (ruling R22, `approvals-off-open`).
 - With approvals on and no host, the no-host notice says `No host app was
   found (REASON), so the app running this session is not hidden or
   guarded.`, since other apps still are; Python said `..., so nothing is
@@ -300,7 +306,8 @@ re-expected it. The departures are:
   gives `hideable` from a window's layer and bundle id unless a scenario
   sets it. The `approval-*`, `enforce-point`, `hide-granted` and
   `lock-held` recordings now count 0 (the fake's default lists no
-  windows); `approval-panel-wins` lists windows that count 2.
+  windows); `approval-panel-wins` lists windows that count 2, beside a
+  window of an app `CU_MAVERICKS_APPS` grants, which is not counted.
 - The hide's 0.15 s wait for the window server follows the same rule: a
   hideable window of an app not kept, where it looked only at layer 0, so
   an ungranted floating or `LSUIElement` window now waits and a window the
@@ -324,6 +331,35 @@ re-expected it. The departures are:
   ` — take a screenshot to hide it` when it is in front (`enforce-batch`,
   `enforce-focus`, `approval-sticky`). The point refusal and
   `open_application` keep `call request_access.` for an app not granted.
+- The approval prompt names each flag by a title for people, "Read the
+  clipboard", "Write the clipboard" and "System key combinations such as
+  ⌘Q and ⌘Tab": the elicitation's message line and its property's title,
+  and the panel's checkbox (`approval-elicit-wins`; the panel in
+  `tests/panel-live.sh`). The property keys stay the flag names.
+- `open_application` with approvals on resolves whatever the client sent,
+  spelled as text as "Text arguments" below says (a NUL, non-ASCII, a
+  number, a list, an object, `null`), through `cu_resolve_app`, and
+  launches only a granted app, by its bundle id (`enforce-open-raw`).
+- The idle unhide runs while an approval is pending too (ruling R21): the
+  person deciding sees their desktop, and every tool call gets the busy
+  reply meanwhile, so nothing acts on it; the next guarded call hides
+  again (`approval-idle-unhide`).
+- A panel answer that arrives after the panel closed (the elicitation won,
+  or a newer approval is pending) is ignored (`approval-panel-late`).
+- The Mac backend hides every running instance of an app, not only the
+  first, and records and later shows each instance it hid itself, so an
+  instance the person had hidden stays theirs. The hidden count counts
+  only apps still hidden: not one that has quit, nor one the person
+  showed again that has no window to hide again
+  (`tests/backend/logic_test.c`).
+- A quit request (`kAEQuitApplication`, as a logout sends) and a direct
+  `-[NSApp terminate:]`, from AppKit or code injected into the process,
+  take the SIGTERM path: the engine's NSApplication is a subclass whose
+  `-terminate:` signals the process, and whose `-finishLaunching` puts the
+  engine's quit handler in place before the event loop takes its first
+  event. Python exited from inside AppKit, hidden apps still hidden. An
+  exception AppKit catches in the event loop is logged before AppKit
+  reports it (`tests/panel-live.sh`).
 
 The fake backend converts every canned result to the typed result of its
 call when the scenario loads, and a value no backend can return is a load
@@ -334,9 +370,11 @@ them, so `coords`' display at origin 0.5 became 0.
 
 ## Engine-only scenarios
 
-A scenario with `"engine_only": true` (the `approval-*`, `approvals-off`, `enforce-*` and `hide-*` scenarios, and `lock-held`) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
+A scenario with `"engine_only": true` (the `approval-*`, `approvals-off*`, `enforce-*` and `hide-*` scenarios, and `lock-held`) covers what Python never did, asking the person about apps and holding input to their grants, so `tests/protocol-record-test.sh` skips it and its expected file has no `recorded`.
 
-A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `sys_desktop_lock` find the per-user desktop lock held by that holder; absent, it is free. `record.py` accepts and ignores it. Departure: screenshots, zooms, batches, `open_application` and every input tool take the lock, for the life of the process, and are refused while another server holds it (`lock-held`); Python had no lock. The lock is a `flock` on `computer-use-macosx-UID.lock` in the user's temporary directory: on the Mac the per-user one `confstr(_CS_DARWIN_USER_TEMP_DIR)` names (`/var/folders/.../T`), which no other user can write, and elsewhere `$TMPDIR`, or `/tmp` without it (`sys_desktop_lock_path` in `src/sys_files.c`, checked by `sys_files_unit.c`). It is opened with `O_NOFOLLOW` and used only when it is a regular file this user owns.
+A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `sys_desktop_lock` find the per-user desktop lock held by that holder; absent, it is free. `record.py` accepts and ignores it. Departure: screenshots, zooms, batches, `open_application` and every input tool take the lock, for the life of the process, and are refused while another server holds it (`lock-held`); Python had no lock. The lock is a `flock` on `computer-use-macosx-UID.lock` in the user's temporary directory: on the Mac the per-user one `confstr(_CS_DARWIN_USER_TEMP_DIR)` names (`/var/folders/.../T`), which no other user can write, and elsewhere `$TMPDIR`, or `/tmp` without it (`sys_desktop_lock_path` in `src/sys_files.c`, checked by `sys_files_unit.c`). It is opened with `O_NOFOLLOW` and used only when it is a regular file this user owns. A sandboxed client's server gets its container's temporary directory from `confstr`, so its lock file is its own and two such sessions could both drive the desktop; that is documented, not worked around (ruling R23), since a sandboxed server can neither post events nor read the screen.
+
+An input entry `{"panel_late": ANSWER}` (an answer as `{"panel": ...}` takes) reaches the panel that closed last, after its close, as a click AppKit had queued could; the core must ignore it (`approval-panel-late`).
 
 A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 

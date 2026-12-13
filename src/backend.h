@@ -187,6 +187,7 @@ typedef struct {
     const char *reason;                 /* request_access's reason, or "" */
     const cu_ask_app *apps; size_t napps;
     const char *const *flags; size_t nflags;   /* "clipboardRead", "clipboardWrite", "systemKeyCombos" */
+    const char *const *flag_titles;     /* each flag's title for people ("Read the clipboard") */
     size_t hide_count;                  /* apps that will be hidden */
 } cu_ask;
 /* allow: napps then nflags answers, true for each one allowed; NULL when

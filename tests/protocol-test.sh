@@ -193,8 +193,8 @@ live_count=0
 for s in "$proto"/scenarios/*.json; do
   [ -f "$s" ] || continue
   # spec: 2026-12-09-host-detection: a live run cannot change the fake's hosts mid-scenario, so input entries that do are replayed only
-  # spec: 2026-12-12-app-approvals Task 3: a live run has no person to answer the fake panel, so scenarios with panel answers are replayed only
-  if grep -q '{"idle"' "$s" || grep -q '{"host_bundles"' "$s" || grep -q '{"panel"' "$s"; then
+  # spec: 2026-12-12-app-approvals Task 3: a live run has no person to answer the fake panel, so scenarios with panel answers (on time or late) are replayed only
+  if grep -q '{"idle"' "$s" || grep -q '{"host_bundles"' "$s" || grep -q '{"panel' "$s"; then
     continue
   fi
   e="$proto/expected/$(basename "$s")"

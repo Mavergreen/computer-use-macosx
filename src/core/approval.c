@@ -15,12 +15,12 @@
 static const struct {
     const char *name;
     unsigned bit;
-    const char *words;          /* for the elicitation's message */
+    const char *title;          /* for people: the prompt's and the panel's */
 } FLAGS[] = {
-    { "clipboardRead", GRANT_FLAG_CLIPBOARD_READ, "read the clipboard" },
-    { "clipboardWrite", GRANT_FLAG_CLIPBOARD_WRITE, "write the clipboard" },
+    { "clipboardRead", GRANT_FLAG_CLIPBOARD_READ, "Read the clipboard" },
+    { "clipboardWrite", GRANT_FLAG_CLIPBOARD_WRITE, "Write the clipboard" },
     { "systemKeyCombos", GRANT_FLAG_SYSTEM_KEYS,
-      "send system key combos (quit an app, switch apps, lock the screen)" },
+      "System key combinations such as \xe2\x8c\x98Q and \xe2\x8c\x98Tab" },
 };
 #define NFLAGS (sizeof FLAGS / sizeof *FLAGS)
 
@@ -288,7 +288,7 @@ static void send_elicitation(const cu_ask *ask)
                                                         : "full control");
         put_warnings(&m, ask->apps[i].warnings);
     }
-    for (i = 0; i < ask->nflags; i++) text_putf(&m, "\n- permission to %s", FLAGS[g.flags[i]].words);
+    for (i = 0; i < ask->nflags; i++) text_putf(&m, "\n- %s", ask->flag_titles[i]);
     if (*ask->reason) text_putf(&m, "\nWhy: %s", ask->reason);
     text_putf(&m, "\nWhile it works, %lu other app%s will be hidden.", (unsigned long)ask->hide_count,
               ask->hide_count == 1 ? "" : "s");
@@ -310,7 +310,7 @@ static void send_elicitation(const cu_ask *ask)
         yyjson_mut_obj_add_str(doc, prop, "type", "boolean");
         title.n = 0;
         if (i < ask->napps) text_putf(&title, "Allow %s (%s)", ask->apps[i].name, approval_tier_name(ask->apps[i].tier));
-        else text_puts(&title, ask->flags[i - ask->napps]);
+        else text_puts(&title, ask->flag_titles[i - ask->napps]);
         yyjson_mut_obj_add_strncpy(doc, prop, "title", title.s, title.n);
         yyjson_mut_obj_add_false(doc, prop, "default");
         yyjson_mut_obj_put(props,
@@ -378,7 +378,7 @@ static size_t hide_count(void)
 static bool ask(const char *reason, cu_error *err)
 {
     cu_ask_app *apps = malloc((g.napps ? g.napps : 1) * sizeof *apps);
-    const char *flags[NFLAGS];
+    const char *flags[NFLAGS], *titles[NFLAGS];
     cu_ask a;
     size_t i;
     if (!apps) abort();
@@ -388,12 +388,16 @@ static bool ask(const char *reason, cu_error *err)
         apps[i].tier = g.apps[i].tier;
         apps[i].warnings = g.apps[i].warnings;
     }
-    for (i = 0; i < g.nflags; i++) flags[i] = FLAGS[g.flags[i]].name;
+    for (i = 0; i < g.nflags; i++) {
+        flags[i] = FLAGS[g.flags[i]].name;
+        titles[i] = FLAGS[g.flags[i]].title;
+    }
     a.client = g_session.client_name;
     a.reason = reason;
     a.apps = apps;
     a.napps = g.napps;
     a.flags = flags;
+    a.flag_titles = titles;
     a.nflags = g.nflags;
     a.hide_count = hide_count();
     g_generation++;

@@ -9,8 +9,8 @@
 "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Safari\\\" is granted view-only \u2014 clicking and typing are refused.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Terminal\\\" is granted click-only \u2014 typing and key presses are refused.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Terminal\\\" is not in the allowed applications and is currently in front. It is the terminal hosting this client session, so this input would be delivered to the client session itself. Bring your target application to the front first (e.g. with open_application), then retry.\"}],\"isError\":true}}",
-"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
-"{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is in front; it cannot be approved, so input is refused. Bring a granted app to the front (e.g. with open_application), or turn approvals off (CU_MAVERICKS_APPROVALS=off).\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An app this server cannot identify is in front; it cannot be approved, so input is refused. Bring a granted app to the front (e.g. with open_application), or turn approvals off (CU_MAVERICKS_APPROVALS=off).\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"com.apple.Mail\\\" was denied for this session by CU_MAVERICKS_DENY \u2014 take a screenshot to hide it.\"}],\"isError\":true}}"
 ],
 "calls": [

@@ -1,0 +1,18 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"TextEdit\\\".\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"},{\"type\":\"text\",\"text\":\"App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden.\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"Notes\\\".\"}],\"isError\":false}}"
+],
+"calls": [
+["open_application", {"app": "TextEdit", "wait_seconds": 3.0}],
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_apps", {"keep": [], "others": false}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "max_dim": 1600}],
+["list_displays", {}],
+["open_application", {"app": "Notes", "wait_seconds": 3.0}],
+["unhide_apps", {}]
+],
+"exit": 0
+}

@@ -23,7 +23,9 @@
    person would, each app and then each flag allowed or not, and
    {"panel": "deny"} presses its "Deny" (fake_panel_answer). Neither logs
    anything, and with no panel open, as after the elicitation won, nothing
-   happens. Server-to-client messages (elicitation/create,
+   happens. A {"panel_late": ...} entry, the same answers, reaches the
+   panel that closed last, after its close (fake_panel_late), as a click
+   AppKit had queued could: the core must ignore it. Server-to-client messages (elicitation/create,
    notifications/cancelled) are stdout lines like replies.
    A {"host_bundles": [...], "host_reason": "..."} entry changes the hosts
    the fake backend answers with from there on (fake_set_hosts), and logs
@@ -1303,8 +1305,9 @@ static int replay(int argc, char **argv)
                 }
                 continue;
             }
-            if (yyjson_is_obj(item) && yyjson_obj_get(item, "panel")) {
-                if (!fake_panel_answer(yyjson_obj_get(item, "panel"), &err)) {
+            if (yyjson_is_obj(item) && (yyjson_obj_get(item, "panel") || yyjson_obj_get(item, "panel_late"))) {
+                if (yyjson_obj_get(item, "panel") ? !fake_panel_answer(yyjson_obj_get(item, "panel"), &err)
+                                                  : !fake_panel_late(yyjson_obj_get(item, "panel_late"), &err)) {
                     fprintf(stderr, "runner: %s: %s\n", name, err.text);
                     return 2;
                 }

@@ -2605,20 +2605,6 @@ OUT_OF_LINE static void place(id v, id view, NSRect frame)
     [(NSView *)view addSubview:(NSView *)v];
 }
 
-/* The words for a flag, as the elicitation has them. */
-static const char *flag_words(const char *flag)
-{
-    static const char *const words[][2] = {
-        { "clipboardRead", "read the clipboard" },
-        { "clipboardWrite", "write the clipboard" },
-        { "systemKeyCombos", "send system key combos (quit an app, switch apps, lock the screen)" },
-    };
-    size_t i;
-    for (i = 0; i < sizeof words / sizeof *words; i++)
-        if (strcmp(words[i][0], flag) == 0) return words[i][1];
-    return flag;
-}
-
 static const char *tier_words(cu_tier tier)
 {
     if (tier == CU_TIER_VIEW) return "view only";
@@ -2775,7 +2761,7 @@ static id new_panel(const cu_ask *ask)
                         h, PANEL_INDENT, 2.0);
     }
     for (i = 0; i < ask->nflags; i++) {
-        box = new_button(ns_printf("Permission to %s", flag_words(ask->flags[i])), NULL, nil, inner);
+        box = new_button(ns_printf("%s", ask->flag_titles[i]), NULL, nil, inner);
         add_row(r, box, 18.0, 0, PANEL_GAP + (i == 0 && !ask->napps ? 4.0 : 0));
         g_panel_boxes[g_panel_nboxes++] = box;
     }

@@ -1,0 +1,21 @@
+{
+"engine_only": true,
+"host_bundle": "com.example.Host",
+"env": {},
+"listdir": {},
+"canned": {},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},\"clientInfo\":{\"name\":\"Codex\",\"version\":\"1.2\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"TextEdit\"]}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":\"cu-elicit-1\",\"result\":{\"action\":\"accept\",\"content\":{\"com.apple.TextEdit\":true}}}",
+ {"panel_late": "deny"},
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\",\"arguments\":{\"apps\":[\"Notes\"]}}}",
+ {"panel_late": [false]},
+ "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}",
+ {"panel": [true]},
+ {"panel_late": "deny"},
+ "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"list_granted_applications\",\"arguments\":{}}}"
+]
+}

@@ -251,20 +251,19 @@ static bool grant_allows(const char *bundle_id, act_kind kind, grant_state *stat
    (the person's, or CU_MAVERICKS_DENY's) says so, since request_access
    will not ask again. When the app is in front (in_front), the refusal
    also says that a screenshot hides it, as it hides every app not
-   granted; not for an app the server cannot identify, which it cannot
-   hide. */
+   granted. An app the server cannot identify is refused by the callers,
+   with their own words. */
 static void refuse_app(tool_out *out, char *name, const char *bundle_id, grant_state state, cu_tier tier,
                        bool in_front)
 {
     const char *why = state == GRANT_DENIED ? grants_reason(bundle_id) : NULL;
-    bool hideable = in_front && *bundle_id;
     if (state == GRANT_DENIED)
         out_error(out, "%s was denied for this session%s%s.", name,
                   why && strcmp(why, GRANTS_DENY_LIST_REASON) == 0 ? " by CU_MAVERICKS_DENY" : "",
-                  hideable ? " " EM_DASH " take a screenshot to hide it" : "");
+                  in_front ? " " EM_DASH " take a screenshot to hide it" : "");
     else if (state != GRANT_GRANTED)
         out_error(out, "%s is not granted for this session " EM_DASH " call request_access%s.", name,
-                  hideable ? ", or take a screenshot to hide it" : "");
+                  in_front ? ", or take a screenshot to hide it" : "");
     else if (tier == CU_TIER_VIEW)
         out_error(out, "%s is granted view-only " EM_DASH " clicking and typing are refused.", name);
     else
@@ -281,15 +280,6 @@ static bool quoted_app_name(const char *bundle_id, char **quoted, cu_error *err)
     text_putf(&t, "\"%s\"", name);
     free(name);
     *quoted = t.s;
-    return true;
-}
-
-/* A name for refuse_app that is not an app's: a malloc'd copy. */
-static bool plain_name(const char *text, char **name)
-{
-    *name = malloc(strlen(text) + 1);
-    if (!*name) abort();
-    strcpy(*name, text);
     return true;
 }
 
@@ -324,7 +314,16 @@ bool app_focus_blocked(act_kind kind, tool_out *out, bool *blocked, cu_error *er
         return true;
     }
     *blocked = true;
-    named = *front ? quoted_app_name(front, &name, err) : plain_name("An app this server cannot identify", &name);
+    if (!*front) {
+        /* Nothing names it, so no one can approve it, and a hide, which
+           goes by bundle id, cannot take it away. */
+        free(front);
+        out_error(out, "An app this server cannot identify is in front; it cannot be approved, so input is "
+                       "refused. Bring a granted app to the front (e.g. with open_application), or turn "
+                       "approvals off (CU_MAVERICKS_APPROVALS=off).");
+        return true;
+    }
+    named = quoted_app_name(front, &name, err);
     if (named) refuse_app(out, name, front, state, tier, true);
     free(front);
     return named;
@@ -359,8 +358,16 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
         return true;
     }
     *blocked = true;
-    /* Nothing that could be granted owns it: refused, never let through. */
-    named = *owner ? quoted_app_name(owner, &name, err) : plain_name("An unknown window", &name);
+    if (!*owner) {
+        /* Nothing that could be granted owns it: refused, never let
+           through, and never approvable. */
+        free(owner);
+        out_error(out, "An unknown window is at these coordinates; it cannot be approved, so input is "
+                       "refused. Take a fresh screenshot and aim at a granted app, or turn approvals off "
+                       "(CU_MAVERICKS_APPROVALS=off).");
+        return true;
+    }
+    named = quoted_app_name(owner, &name, err);
     if (named) refuse_app(out, name, owner, state, tier, false);
     free(owner);
     return named;
@@ -748,8 +755,10 @@ static bool t_open_application(yyjson_val *args, tool_out *out, cu_error *err)
         return blocked;
     }
     /* The hide shows the app again if the engine hid it before it was
-       granted (cu_hide_apps). */
-    if (!hide_apps_for(false, NULL, NULL, err)) {
+       granted (cu_hide_apps). With approvals off nothing was hidden for
+       want of a grant, and open_application hides nothing, as before
+       approvals (ruling R22). */
+    if (!grants_off() && !hide_apps_for(false, NULL, NULL, err)) {
         free(launch);
         free(app);
         return false;

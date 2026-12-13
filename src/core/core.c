@@ -612,6 +612,11 @@ static void idle_fire(void)
     if (!g_session.idle_pending) return;
     if (!(sys_now() - g_session.last_activity > g_session.idle_unhide)) return;
     g_session.idle_pending = false;
+    /* This runs while an approval is pending too, on purpose (ruling R21):
+       the person deciding should see their desktop, and nothing can act
+       on it meanwhile, since every tools/call gets the busy reply. The
+       next guarded call after the answer hides again
+       (approval-idle-unhide). */
     if (!g_session.we_hid) {
         sys_log("idle for %gs: nothing is hidden", g_session.idle_unhide);
     } else if (cu_unhide_apps(&err)) {

@@ -1,0 +1,30 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"Text\\u0000Edit\\\".\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Could not open \\\"Caf\u00e9 \ud83d\ude00\\\". Check the name or bundle id \u2014 installed apps are listed in the request_access schema.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"123\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened \\\"[1, u'\\\\xe9']\\\".\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Could not open \\\"{u'name': u'TextEdit'}\\\". Check the name or bundle id \u2014 installed apps are listed in the request_access schema.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"None\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"open_application: app is required\"}],\"isError\":true}}"
+],
+"calls": [
+["resolve_app", {"name": "com.apple.TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["resolve_app", {"name": "Text\u0000Edit"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit"], "others": true}],
+["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}],
+["resolve_app", {"name": "Caf\u00e9 \ud83d\ude00"}],
+["resolve_app", {"name": "123"}],
+["resolve_app", {"name": "[1, u'\\xe9']"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit"], "others": true}],
+["open_application", {"app": "com.apple.TextEdit", "wait_seconds": 3.0}],
+["resolve_app", {"name": "{u'name': u'TextEdit'}"}],
+["resolve_app", {"name": "None"}],
+["unhide_apps", {}]
+],
+"exit": 0
+}

@@ -161,6 +161,13 @@ static void expect_text(NSString *text, NSString *want)
         fail("the panel does not say \"%s\"; it says:\n%s", [want UTF8String], [text UTF8String]);
 }
 
+static const cu_ask_app TWO[] = {
+    { "com.apple.TextEdit", "TextEdit", CU_TIER_FULL, 0 },
+    { "com.apple.Terminal", "Terminal", CU_TIER_CLICK, CU_WARN_COMMANDS },
+};
+static const char *const FLAG[] = { "clipboardRead" };
+static const char *const FLAG_TITLE[] = { "Read the clipboard" };
+
 static void open_panel(const cu_ask_app *apps, size_t napps, const char *const *flags, size_t nflags)
 {
     cu_ask ask;
@@ -173,6 +180,7 @@ static void open_panel(const cu_ask_app *apps, size_t napps, const char *const *
     ask.apps = apps;
     ask.napps = napps;
     ask.flags = flags;
+    ask.flag_titles = flags == FLAG ? FLAG_TITLE : NULL;
     ask.nflags = nflags;
     ask.hide_count = 3;
     if (!cu_panel_open(&ask, done, (void *)(intptr_t)g_round, &err)) fail("round %d: cu_panel_open: %s", g_round, err.text);
@@ -209,11 +217,6 @@ static void check_closed(int calls)
     if (front_pid() != g_front) fail("round %d: the frontmost app changed", g_round);
 }
 
-static const cu_ask_app TWO[] = {
-    { "com.apple.TextEdit", "TextEdit", CU_TIER_FULL, 0 },
-    { "com.apple.Terminal", "Terminal", CU_TIER_CLICK, CU_WARN_COMMANDS },
-};
-static const char *const FLAG[] = { "clipboardRead" };
 
 static void after(double seconds, dispatch_function_t f)
 {
@@ -490,6 +493,7 @@ static void round1_deny(void *unused)
     expect_text(text, @"can run commands on your computer");
     expect_text(text, @"to check the panel");
     expect_text(text, @"3 other apps will be hidden while Panel Probe works");
+    expect_text(text, @"Read the clipboard");
     printf("ok: round 1: the panel names the client, apps, tiers, warning, reason and hidden apps\n");
     [button(buttons, @"Deny") performClick:nil];
     after(0.2, round1_check);
