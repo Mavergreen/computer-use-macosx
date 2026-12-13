@@ -326,7 +326,7 @@ re-expected it. The departures are:
 - An elicitation answered with a JSON-RPC error is no answer: while the
   panel is up the approval goes on waiting for it, and for the timeout
   (`approval-elicit-malformed`, id 5, now denied with "no answer within
-  120 s"). Without a panel the call is denied as before.
+  55 s"; the default timeout is 55 s, inside Pi's 60 s). Without a panel the call is denied as before.
 - With approvals off, `request_access` grants every app named at full: a
   name that means one app by its bundle id, and any other name as given,
   so nothing is denied as "no such app" or ambiguous; only a host is
@@ -611,12 +611,12 @@ shows a panel answer. The withdrawal that a panel answer causes was seen
 instead through the timeout, which sends the client the same
 `notifications/cancelled` for the elicitation.
 
-| Client and version | Announced elicitation | Prompt in client | Panel | Cancel closes | Client timeout before 120 s | Notes |
+| Client and version | Announced elicitation | Prompt in client | Panel | Cancel closes | Client timeout before the 55 s default | Notes |
 |---|---|---|---|---|---|---|
-| Claude Code 2.1.346 (`claude-code`) | yes (form, url) | yes: a form with a checkbox per app, Accept and Decline | opened; closed when the client declined or cancelled, and at the timeout | Decline sends `decline`, Esc sends `cancel`; either closes the panel. At the timeout the client closed its form on `notifications/cancelled` | no: the server's 120 s timeout answered | Ctrl-C does nothing while the form is up, so the client never sent `notifications/cancelled` for the call |
-| Codex 0.174.0 (`codex-mcp-client`) | yes (form, url) | yes: True or False per app; F6 declines, Esc cancels | opened; closed on decline, cancel and the timeout | F6 sends `decline`; Esc and Ctrl-C send `cancel`; the panel closed each time. The form closed on `notifications/cancelled` at the timeout | no: the server's 120 s timeout answered | It asked no tool permission of its own for `request_access` |
+| Claude Code 2.1.346 (`claude-code`) | yes (form, url) | yes: a form with a checkbox per app, Accept and Decline | opened; closed when the client declined or cancelled, and at the timeout | Decline sends `decline`, Esc sends `cancel`; either closes the panel. At the timeout the client closed its form on `notifications/cancelled` | no: the server's timeout answered (survey run with the then default of 120 s; the default is now 55 s) | Ctrl-C does nothing while the form is up, so the client never sent `notifications/cancelled` for the call |
+| Codex 0.174.0 (`codex-mcp-client`) | yes (form, url) | yes: True or False per app; F6 declines, Esc cancels | opened; closed on decline, cancel and the timeout | F6 sends `decline`; Esc and Ctrl-C send `cancel`; the panel closed each time. The form closed on `notifications/cancelled` at the timeout | no: the server's timeout answered (survey run with the then default of 120 s; the default is now 55 s) | It asked no tool permission of its own for `request_access` |
 | Antigravity CLI 1.5.30 (`antigravity-client v1.0.0`) | yes (form, url) | no: it answers `cancel` within 1 ms, unshown | opened, then closed at once by that `cancel` | n/a: the client cancels before anyone sees anything | n/a: answered at once | Every request is denied ("cancelled"); the panel never gets a chance. Configured by a workspace plugin (`.agents/plugins/cu/`) |
-| Pi 1.9.0 (`pi`) | no (`roots` only) | no | opened (panel only) | Esc sends `notifications/cancelled` for the call; the server logged "request_access was cancelled while waiting for the person" and closed the panel | yes: 60 s, then `notifications/cancelled` ("Request timed out") | Its default per-request timeout is 60 s; a server's `timeout` (seconds) in `mcp.json` raises it |
+| Pi 1.9.0 (`pi`) | no (`roots` only) | no | opened (panel only) | Esc sends `notifications/cancelled` for the call; the server logged "request_access was cancelled while waiting for the person" and closed the panel | yes: 60 s, then `notifications/cancelled` ("Request timed out") | Its default per-request timeout is 60 s; a server's `timeout` (seconds) in `mcp.json` raises it. The default approval timeout is now 55 s, so the server answers before Pi's 60 s |
 | Junie (3419.22) | not surveyed | | | | | It does not start on 10.9: its JVM needs `clock_gettime` |
 | Mavericks Prospero 0.24.0 | not surveyed | | | | | A GUI app, and the screen was locked. A project `.mcp.json` would configure it without a global edit; its binary has no elicitation strings, so expect the panel only |
 | Claude.app | not surveyed | | | | | Only its global `claude_desktop_config.json` configures MCP servers, and the screen was locked |

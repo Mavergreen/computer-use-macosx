@@ -210,7 +210,7 @@ static void check_env(void)
     cu_error err;
     unset_all();
     check("defaults read", core_env_read(&env, &err));
-    check("the approval timeout defaults to 120 s", env.approval_timeout == 120);
+    check("the approval timeout defaults to 55 s", env.approval_timeout == 55);
     check("approvals default to on", !env.approvals_off);
     check("the lists default to unset", !env.apps && !env.deny && !env.grants);
     setenv("CU_MAVERICKS_APPROVALS", "off", 1);

@@ -46,7 +46,7 @@ bool core_env_read(core_env *env, cu_error *err)
         cu_error_set(err, "CU_MAVERICKS_UNHIDE_IDLE must be a number of seconds, not \"%s\"", idle);
         return false;
     }
-    if (!timeout) timeout = "120";
+    if (!timeout) timeout = "55";
     if (!text_to_number(timeout, strlen(timeout), &env->approval_timeout) || !isfinite(env->approval_timeout) ||
         !(env->approval_timeout > 0)) {
         cu_error_set(err, "CU_MAVERICKS_APPROVAL_TIMEOUT must be a positive number of seconds, not \"%s\"",

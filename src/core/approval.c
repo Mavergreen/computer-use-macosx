@@ -61,7 +61,7 @@ static struct {
 
 static unsigned g_generation;   /* tells a panel's done which approval it answers */
 static unsigned g_elicit_count;
-static double g_timeout = 120;
+static double g_timeout = 55;
 
 static char *copy_of(const char *s, size_t n)
 {
