@@ -341,6 +341,10 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
     if (!guarded_hosts(&n, err)) return false;
     if (!n && grants_off()) return true;
     if (!cu_owner_at_point(x, y, &owner, err)) return false;
+    /* The hosts were hidden just before (app_guard_input), so one is here
+       only when it came back in between: a backstop for that race, in
+       Python's words. With approvals on, the grant check below is what
+       keeps input off an app not granted, the hosts included. */
     if (n && is_host(owner)) {
         free(owner);
         *blocked = true;
@@ -362,9 +366,9 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
         /* Nothing that could be granted owns it: refused, never let
            through, and never approvable. */
         free(owner);
-        out_error(out, "An unknown window is at these coordinates; it cannot be approved, so input is "
-                       "refused. Take a fresh screenshot and aim at a granted app, or turn approvals off "
-                       "(CU_MAVERICKS_APPROVALS=off).");
+        out_error(out, "An unknown window is at these coordinates (screenshots cover it in gray); it cannot "
+                       "be approved, so input is refused. Take a fresh screenshot and aim at a granted app, or "
+                       "turn approvals off (CU_MAVERICKS_APPROVALS=off).");
         return true;
     }
     named = quoted_app_name(owner, &name, err);

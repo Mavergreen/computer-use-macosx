@@ -581,7 +581,7 @@ The pointer guard is checked in two cases:
 - **TextEdit visible but not frontmost.** The scenario places TextEdit's window over a Stickies note, with Stickies in front, and clicks inside the TextEdit window. Both engines hide the host before they check the point, so the click is not refused ("Clicked."). It lands on the Stickies note beneath, and Stickies stays frontmost.
 - **TextEdit frontmost.** The click is refused by the frontmost-app guard.
 
-The "would land on" refusal cannot be recorded deterministically. It fires only when the window server still shows the host at the point after the hide and the 0.15-second recomposite. That is a race.
+The "would land on" refusal cannot be recorded deterministically. It fires only when the window server still shows the host at the point after the hide and the 0.15-second recomposite. That is a race. It stays as a backstop for that race. With approvals on, what keeps a click off the host, or off any app not granted, is the check of the window's owner against the grants that follows it; a window no app owns is refused as unknown, and screenshots cover it in gray (`enforce-point`).
 
 The scenario pauses 0.5 seconds between `mouse_move` and `cursor_position`. Twice, `cursor_position` read the cursor's previous position without the pause.
 

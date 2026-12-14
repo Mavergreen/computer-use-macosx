@@ -3,7 +3,7 @@
 "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
 "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Preview\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Finder\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
-"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An unknown window is at these coordinates; it cannot be approved, so input is refused. Take a fresh screenshot and aim at a granted app, or turn approvals off (CU_MAVERICKS_APPROVALS=off).\"}],\"isError\":true}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An unknown window is at these coordinates (screenshots cover it in gray); it cannot be approved, so input is refused. Take a fresh screenshot and aim at a granted app, or turn approvals off (CU_MAVERICKS_APPROVALS=off).\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Safari\\\" is granted view-only \u2014 clicking and typing are refused.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Preview\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
 "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\\\"Preview\\\" is not granted for this session \u2014 call request_access.\"}],\"isError\":true}}",
