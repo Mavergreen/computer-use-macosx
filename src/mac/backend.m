@@ -35,6 +35,9 @@
      branches.
    - A value from two sources (a merge) is never sent to: each path sends to
      its own value, or hands it to a helper as an argument.
+   - No for-in loops: an array is walked with items_count and item_at,
+     since the guard (shipyard v1.0.1122) could not follow the value a
+     for-in loop sends countByEnumeratingWithState:objects:count: to.
    If a later compiler or edit breaks this, the documented alternatives are
    schema-2 build evidence (MAVERGREEN_OBJC_BUILD_EVIDENCE with
    MAVERGREEN_OBJC_SOURCE_ROOT), whose reviewed R2 type rows hold while the
@@ -205,6 +208,21 @@ static char *text_of_cf(CFTypeRef v, size_t *len)
     s = utf8_of_units(u, (size_t)n, len);
     free(u);
     return s;
+}
+
+/* An array's count and its i-th element, or 0 and nil for anything else.
+   Loops go through these rather than for-in: the strict guard cannot
+   always follow the value a for-in loop sends
+   countByEnumeratingWithState:objects:count: to, and here the array stays
+   an incoming argument. */
+OUT_OF_LINE static NSUInteger items_count(id arr)
+{
+    return [arr isKindOfClass:CLASS(NSArray)] ? [arr count] : 0;
+}
+
+OUT_OF_LINE static id item_at(id arr, NSUInteger i)
+{
+    return [arr isKindOfClass:CLASS(NSArray)] ? [arr objectAtIndex:i] : nil;
 }
 
 /* An NSString's text as malloc'd UTF-8; "" for nil or anything else. */
@@ -1497,8 +1515,12 @@ OUT_OF_LINE static bool app_has_bundle(id a, const char *bundle_id)
    is run-loop-cached: pump first. */
 OUT_OF_LINE static id running_with_bundle(const char *bundle_id)
 {
-    for (id a in [[NSWorkspace sharedWorkspace] runningApplications])
+    id apps = [[NSWorkspace sharedWorkspace] runningApplications];
+    NSUInteger k, n = items_count(apps);
+    for (k = 0; k < n; k++) {
+        id a = item_at(apps, k);
         if (app_has_bundle(a, bundle_id)) return a;
+    }
     return nil;
 }
 
@@ -1586,7 +1608,9 @@ OUT_OF_LINE static pid_t *app_instances(const char *bundle_id, size_t *n)
 {
     pid_t *pids = xmalloc(sizeof *pids);
     *n = 0;
-    for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) add_instance(a, bundle_id, &pids, n);
+    id apps = [[NSWorkspace sharedWorkspace] runningApplications];
+    NSUInteger k, count = items_count(apps);
+    for (k = 0; k < count; k++) add_instance(item_at(apps, k), bundle_id, &pids, n);
     return pids;
 }
 
@@ -2170,7 +2194,10 @@ bool cu_list_running_applications(cu_app **out, size_t *count, cu_error *err)
         *count = 0;
         *out = xmalloc(cap * sizeof **out);
         pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
-        for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) {
+        id apps = [[NSWorkspace sharedWorkspace] runningApplications];
+        NSUInteger k, n = items_count(apps);
+        for (k = 0; k < n; k++) {
+            id a = item_at(apps, k);
             if (*count == cap) {
                 cap *= 2;
                 *out = realloc(*out, cap * sizeof **out);
@@ -2274,9 +2301,11 @@ OUT_OF_LINE static void candidate_entry(id dir, id f, app_candidates *c)
 OUT_OF_LINE static void candidates_in(id dir, app_candidates *c)
 {
     NSArray *names;
+    NSUInteger k, n;
     if (![dir isKindOfClass:CLASS(NSString)]) return;
     names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
-    for (id f in names) candidate_entry(dir, f, c);
+    n = items_count(names);
+    for (k = 0; k < n; k++) candidate_entry(dir, item_at(names, k), c);
 }
 
 /* The .app bundles in home's Applications folder. */
@@ -2324,7 +2353,9 @@ bool cu_resolve_app(const char *name, size_t len, cu_app_match **out, size_t *co
         *out = NULL;
         *count = 0;
         pump(0.05);   /* runningApplications is run-loop-cached; refresh first */
-        for (id a in [[NSWorkspace sharedWorkspace] runningApplications]) candidate_running(a, &c);
+        id apps = [[NSWorkspace sharedWorkspace] runningApplications];
+        NSUInteger j, n = items_count(apps);
+        for (j = 0; j < n; j++) candidate_running(item_at(apps, j), &c);
         candidates_in(@"/Applications", &c);
         candidates_in(@"/Applications/Utilities", &c);
         candidates_in_home(NSHomeDirectory(), &c);
