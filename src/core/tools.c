@@ -444,6 +444,25 @@ static bool hide_apps_for(bool guard, bool *appeared, size_t *others, cu_error *
 
 bool apps_hide(bool *appeared, size_t *others, cu_error *err) { return hide_apps_for(true, appeared, others, err); }
 
+bool apps_mask(cu_mask *mask)
+{
+    const char *const *granted;
+    const char **keep;
+    const cu_tier *tiers;
+    size_t n, i;
+    mask->keep = NULL;
+    mask->nkeep = 0;
+    if (grants_off()) return false;
+    n = grants_list(&granted, &tiers);
+    keep = malloc((n + 1) * sizeof *keep);
+    if (!keep) abort();
+    /* the hosts are hidden even when granted, so a host still showing is covered too */
+    for (i = 0; i < n; i++)
+        if (!is_host(granted[i])) keep[mask->nkeep++] = granted[i];
+    mask->keep = keep;
+    return true;
+}
+
 bool app_guard_input(act_kind kind, tool_out *out, bool *blocked, cu_error *err)
 {
     if (!app_focus_blocked(kind, out, blocked, err)) return false;

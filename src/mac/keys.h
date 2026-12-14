@@ -62,6 +62,14 @@ keys_owner keys_window_owner(int64_t layer, bool window_server, const char *owne
    the system's furniture. */
 bool keys_window_hideable(int64_t layer, double alpha, bool own, const char *owner_bundle);
 
+/* Whether a capture covers the window in gray (cu_mask): visible, at a
+   layer from the normal level up to below the menu bar's, not this
+   process's (own), not the window server's own (window_server), not the
+   system's furniture, and owned by no app (owner_bundle NULL or "") or by
+   one that is not among the nkeep in keep. */
+bool keys_window_masked(int64_t layer, double alpha, bool own, bool window_server, const char *owner_bundle,
+                        const char *const *keep, size_t nkeep);
+
 /* Whether the window lies within the menu bar of one of the displays: the
    top thickness points of its bounds, in global points. */
 bool keys_in_menu_bar(const keys_rect *window, const keys_rect *displays, size_t n, double thickness);

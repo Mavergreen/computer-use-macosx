@@ -409,6 +409,8 @@ A scenario's `"lock_holder"` (a string, as `pid 4242, Codex`) makes the fake's `
 
 An input entry `{"panel_late": ANSWER}` (an answer as `{"panel": ...}` takes) reaches the panel that closed last, after its close, as a click AppKit had queued could; the core must ignore it (`approval-panel-late`).
 
+A scenario's `"log_mask": true` makes the fake log a screenshot's or zoom's `mask`: the apps kept (the granted apps less the hosts), or `null` with approvals off, when nothing is covered (`screenshot-masked`, `screenshot-unmasked-off`). Off, the captures log as Python's recordings do. A canned screenshot may carry `"masked"`, the windows covered in gray, which adds the note `N windows of apps not granted for this session are covered in gray.` after the note about hidden apps. Departure: Python never covered a window. `tests/mask-live.sh` checks the covering on a real display with a window of an app that has no bundle id.
+
 A scenario's `"engine_canned"` holds canned results that only the engine's fake takes, in place of `"canned"`'s queue for the same call; `record.py` ignores it. It scripts calls the two engines make a different number of times, so that Python's recording, and its check that every canned result is used, stay as they were.
 
 ## Text arguments
@@ -540,7 +542,7 @@ normalized or left out:
 
 | What varies | How it is handled |
 |---|---|
-| JPEG bytes | Each image becomes `{"jpeg": true, "size": "ok"}`. The size is read with `sips`, and the image is checked against the size computed from the live main display. Any mismatch is recorded as `"WxH, expected WxH"`. The first screenshot is also compared with a `screencapture -x` taken right after it. Once the capture is downscaled, the two must be the same size, with a mean absolute difference below 6/255 on a 64x40 grid. |
+| JPEG bytes | Each image becomes `{"jpeg": true, "size": "ok"}`. The size is read with `sips`, and the image is checked against the size computed from the live main display. Any mismatch is recorded as `"WxH, expected WxH"`. The first screenshot is also compared with a `screencapture -x` taken right after it. Once the capture is downscaled, the two must be the same size, with a mean absolute difference below 6/255 on a 64x40 grid. The scenario's windows all belong to granted apps or are hidden, so nothing is covered in gray. |
 | Display geometry | The fixture holds no value that depends on the display. A screenshot is expected at the size the 1600-pixel rule gives. A zoom is expected at its region mapped through `_to_screen` and clamped as in `zoom_region`, with Python's true division and rounding. In the scenario, `@cx` and `@cy` stand for the screenshot's centre, offset by `+N` or `-N`. `cursor_position` must return the `mouse_move` target mapped to the screen and back, and is then recorded as such. |
 | Display ids | Replaced by `display <display-N>`, numbered in order of appearance. |
 | `/tmp/cu-mavericks-XXXXXX.jpg` names | Replaced by `<tmpjpeg>`; the files are deleted. |

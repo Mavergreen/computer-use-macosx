@@ -617,11 +617,15 @@ OUT_OF_LINE static id redrawn(id rep, NSSize size, NSRect dst, NSRect src)
     return [NSBitmapImageRep imageRepWithData:tiff];
 }
 
-bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err)
+static CGImageRef display_image(CGDirectDisplayID did, const cu_mask *mask, size_t *masked);
+
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, const cu_mask *mask,
+                   cu_shot *out, cu_error *err)
 {
     @autoreleasepool {
         CGDirectDisplayID did = display_id ? *display_id : CGMainDisplayID();
-        CGImageRef img = CGDisplayCreateImage(did);
+        size_t masked = 0;
+        CGImageRef img = display_image(did, mask, &masked);
         int64_t w, h, out_w, out_h;
         CGRect bounds;
         char *b64;
@@ -655,6 +659,7 @@ bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim,
         out->origin_y = (int64_t)bounds.origin.y;
         out->display_width = w;
         out->display_height = h;
+        out->masked = masked;
         return true;
     }
 }
@@ -676,11 +681,12 @@ static bool clamp_whole(double v, int64_t lo, int64_t hi, int64_t *out, cu_error
     return true;
 }
 
-bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height, cu_image *out,
-                    cu_error *err)
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height, const cu_mask *mask,
+                    cu_image *out, cu_error *err)
 {
     @autoreleasepool {
-        CGImageRef img = CGDisplayCreateImage(display_id);
+        size_t masked = 0;
+        CGImageRef img = display_image(display_id, mask, &masked);
         int64_t full_w, full_h, rx, ry, rw, rh;
         char *b64;
         if (!img) {
@@ -1975,6 +1981,158 @@ bool keys_window_hideable(int64_t layer, double alpha, bool own, const char *own
     for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
         if (strcmp(owner_bundle, FURNITURE[k]) == 0) return false;
     return true;
+}
+
+bool keys_window_masked(int64_t layer, double alpha, bool own, bool window_server, const char *owner_bundle,
+                        const char *const *keep, size_t nkeep)
+{
+    size_t k;
+    if (own || window_server || layer < kCGNormalWindowLevel || layer >= kCGMainMenuWindowLevel || alpha <= 0.01)
+        return false;
+    if (!owner_bundle || !*owner_bundle) return true;
+    for (k = 0; k < sizeof FURNITURE / sizeof *FURNITURE; k++)
+        if (strcmp(owner_bundle, FURNITURE[k]) == 0) return false;
+    for (k = 0; k < nkeep; k++)
+        if (strcmp(owner_bundle, keep[k]) == 0) return false;
+    return true;
+}
+
+/* An on-screen window, for a masked capture. */
+typedef struct {
+    CGWindowID id;
+    CGRect bounds;      /* global points */
+    bool masked;
+} shown_window;
+
+/* The on-screen windows, front to back, desktop elements included, each
+   marked by keys_window_masked when it overlaps bounds; malloc'd. Each pid's application is looked
+   up once, and only for a window the cheap tests leave in doubt. */
+static shown_window *shown_windows(const cu_mask *mask, CGRect bounds, size_t *n, size_t *masked)
+{
+    CFArrayRef raw = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    CFIndex i, total = raw ? CFArrayGetCount(raw) : 0;
+    shown_window *out = xmalloc(((size_t)total + 1) * sizeof *out);
+    pid_bundle *cache = xmalloc(((size_t)total + 1) * sizeof *cache);
+    pid_t self = getpid();
+    size_t ncache = 0, c;
+    *n = *masked = 0;
+    for (i = 0; i < total; i++) {
+        CFTypeRef w = CFArrayGetValueAtIndex(raw, i), b;
+        int64_t layer = whole(info_num(w, kCGWindowLayer, 0));
+        double alpha = info_num(w, kCGWindowAlpha, 1.0);
+        pid_t pid = (pid_t)info_num(w, kCGWindowOwnerPID, 0);
+        bool server = is_window_server(info_get(w, kCGWindowOwnerName), pid), m;
+        shown_window *sw = &out[(*n)++];
+        sw->id = (CGWindowID)info_num(w, kCGWindowNumber, 0);
+        b = info_get(w, kCGWindowBounds);
+        sw->bounds = CGRectMake(info_num(b, CFSTR("X"), 0), info_num(b, CFSTR("Y"), 0),
+                                info_num(b, CFSTR("Width"), 0), info_num(b, CFSTR("Height"), 0));
+        /* With no owner, the rule says masked unless a cheap test spares it. */
+        m = CGRectIntersectsRect(sw->bounds, bounds) &&
+            keys_window_masked(layer, alpha, pid == self, server, NULL, mask->keep, mask->nkeep);
+        if (m) {
+            for (c = 0; c < ncache && cache[c].pid != pid; c++)
+                ;
+            if (c == ncache) {
+                cache[ncache].pid = pid;
+                cache[ncache].bundle_id = bundle_of_pid(pid);
+                ncache++;
+            }
+            m = keys_window_masked(layer, alpha, false, false, cache[c].bundle_id, mask->keep, mask->nkeep);
+        }
+        sw->masked = m;
+        if (m) (*masked)++;
+    }
+    for (c = 0; c < ncache; c++) free(cache[c].bundle_id);
+    free(cache);
+    if (raw) CFRelease(raw);
+    return out;
+}
+
+/* The windows in front of the window, drawn over the whole context (which
+   shows the display's bounds), clipped to clip: where none is, what the
+   context holds shows through. */
+static void draw_above(CGContextRef ctx, CGRect bounds, CGWindowID window, CGRect clip)
+{
+    CGImageRef img = CGWindowListCreateImage(bounds, kCGWindowListOptionOnScreenAboveWindow, window,
+                                             kCGWindowImageDefault);
+    if (!img) return;
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, clip);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, CGBitmapContextGetWidth(ctx), CGBitmapContextGetHeight(ctx)), img);
+    CGContextRestoreGState(ctx);
+    CGImageRelease(img);
+}
+
+/* Whether the console session's screen is locked. Then a capture of some
+   windows (CGWindowListCreateImage of the windows above one, or
+   CGWindowListCreateImageFromArray) never returns on 10.9 (seen
+   2026-12-14), and the display shows only the lock screen. */
+static bool screen_locked(void)
+{
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    CFTypeRef v = session ? CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked")) : NULL;
+    bool locked = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)v);
+    if (session) CFRelease(session);
+    return locked;
+}
+
+/* The display, as CGDisplayCreateImage captures it, except that with a
+   mask each masked window (cu_mask) is covered in flat gray: back to
+   front, its rectangle is filled and the windows in front of it are drawn
+   again over it. A masked window in front of another is drawn so too, and
+   then covered in its turn. */
+static CGImageRef display_image(CGDirectDisplayID did, const cu_mask *mask, size_t *masked)
+{
+    CGRect bounds = CGDisplayBounds(did);
+    shown_window *w;
+    size_t n, i;
+    size_t pw = CGDisplayPixelsWide(did), ph = CGDisplayPixelsHigh(did);
+    double sx, sy;
+    CGColorSpaceRef space;
+    CGContextRef ctx;
+    CGImageRef img, whole;
+    *masked = 0;
+    if (!mask || screen_locked()) return CGDisplayCreateImage(did);
+    w = shown_windows(mask, bounds, &n, masked);
+    if (!*masked || !pw || !ph || CGRectIsEmpty(bounds)) {
+        free(w);
+        return CGDisplayCreateImage(did);
+    }
+    space = CGColorSpaceCreateDeviceRGB();
+    ctx = CGBitmapContextCreate(NULL, pw, ph, 8, 0, space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+    CGColorSpaceRelease(space);
+    if (!ctx) {
+        free(w);
+        return NULL;
+    }
+    sx = pw / bounds.size.width;
+    sy = ph / bounds.size.height;
+    whole = CGDisplayCreateImage(did);
+    if (!whole) {
+        CGContextRelease(ctx);
+        free(w);
+        return NULL;
+    }
+    CGContextDrawImage(ctx, CGRectMake(0, 0, pw, ph), whole);
+    CGImageRelease(whole);
+    for (i = n; i-- > 0;) {
+        CGRect r;
+        if (!w[i].masked) continue;
+        r = CGRectIntersection(w[i].bounds, bounds);
+        if (CGRectIsNull(r) || CGRectIsEmpty(r)) continue;
+        /* global points, top-left origin, to the context's pixels, bottom-left origin */
+        r = CGRectMake((r.origin.x - bounds.origin.x) * sx,
+                       ph - (r.origin.y - bounds.origin.y + r.size.height) * sy, r.size.width * sx,
+                       r.size.height * sy);
+        CGContextSetRGBFillColor(ctx, 0.5, 0.5, 0.5, 1.0);
+        CGContextFillRect(ctx, r);
+        draw_above(ctx, bounds, w[i].id, r);
+    }
+    img = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    free(w);
+    return img;
 }
 
 #ifndef CU_BACKEND_RECORD_EVENTS

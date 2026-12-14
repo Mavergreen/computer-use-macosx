@@ -1,0 +1,17 @@
+{
+"engine_only": true,
+"log_mask": true,
+"host_bundle": "com.example.Host",
+"env": {"CU_MAVERICKS_APPS": "com.apple.TextEdit,com.example.Host"},
+"listdir": {},
+"canned": {
+ "screenshot": [{"base64": "SU1H", "width": 1440, "height": 900, "displayId": 69731906, "originX": 0, "originY": 0, "displayWidth": 1440, "displayHeight": 900, "masked": 2}, {"base64": "SU1H", "width": 1440, "height": 900, "displayId": 69731906, "originX": 0, "originY": 0, "displayWidth": 1440, "displayHeight": 900, "masked": 1}]
+},
+"input": [
+ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"recorder\",\"version\":\"0\"}}}",
+ "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+ "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"zoom\",\"arguments\":{\"region\":[0,0,100,100]}}}",
+ "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}"
+]
+}

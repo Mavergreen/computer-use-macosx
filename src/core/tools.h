@@ -12,6 +12,7 @@
 
 #include "yyjson.h"
 
+#include "../backend.h"
 #include "args.h"
 #include "error.h"
 #include "text.h"
@@ -122,6 +123,11 @@ bool app_point_blocked(const char *action, double x, double y, tool_out *out, bo
    call hid it. *others, if wanted: how many apps other than the hosts are
    hidden now. */
 bool apps_hide(bool *appeared, size_t *others, cu_error *err);
+/* The windows a capture covers (cu_mask): with approvals on, true, and
+   keep is the granted apps less the hosts (free mask->keep, not its
+   strings: they are the grants' and the hosts', valid until either
+   changes); with them off, false, and nothing is covered. */
+bool apps_mask(cu_mask *mask);
 /* The hosts' names for people, or their bundle ids; malloc'd. */
 bool host_name(char **name, cu_error *err);
 /* The focus check, then the hide: what every input tool does first. */

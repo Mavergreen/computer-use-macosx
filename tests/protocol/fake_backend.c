@@ -366,9 +366,16 @@ CONV_LIST(conv_windows, cu_window, conv_window, window_free)
 static bool conv_shot(yyjson_val *v, cu_shot *s, cu_error *err)
 {
     static const char *const keys[] = { "base64", "width", "height", "displayId", "originX",
-                                        "originY", "displayWidth", "displayHeight", NULL };
+                                        "originY", "displayWidth", "displayHeight", "masked", NULL };
     const char *w = "the result";
+    int64_t masked = 0;
     s->base64 = NULL;
+    /* "masked", the engine's alone, is optional: Python's recordings lack it */
+    if (yyjson_obj_get(v, "masked") && (!get_int(v, "masked", &masked, w, err) || masked < 0)) {
+        if (masked < 0) cu_error_set(err, "the result's masked must be at least 0");
+        return false;
+    }
+    s->masked = (size_t)masked;
     if (only_keys(v, keys, w, err) && get_int(v, "width", &s->width, w, err) &&
         get_int(v, "height", &s->height, w, err) && get_u32(v, "displayId", &s->display_id, w, err) &&
         get_int(v, "originX", &s->origin_x, w, err) && get_int(v, "originY", &s->origin_y, w, err) &&
@@ -601,6 +608,10 @@ static cu_panel_done g_late_done;
 static void *g_late_ctx;
 static size_t g_late_answers;
 
+/* The scenario's "log_mask": the captures log their mask (the keep list,
+   or null without one). Off, they log as Python's recordings do. */
+static bool g_log_mask;
+
 static void hosts_free(void)
 {
     size_t i;
@@ -695,6 +706,7 @@ bool fake_configure(yyjson_val *scenario, yyjson_val *defaults, cu_error *err)
     g_canned = yyjson_obj_get(scenario, "canned");
     g_engine_canned = yyjson_obj_get(scenario, "engine_canned");
     g_listdir = yyjson_obj_get(scenario, "listdir");
+    g_log_mask = yyjson_get_bool(yyjson_obj_get(scenario, "log_mask"));
     {
         yyjson_val *holder = yyjson_obj_get(scenario, "lock_holder");
         free(g_lock_holder);
@@ -833,7 +845,21 @@ bool cu_list_displays(cu_display **out, size_t *count, cu_error *err)
     return take("list_displays", params(), &v, &canned, err) && conv_displays(v, out, count, err);
 }
 
-bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err)
+static void p_mask(yyjson_mut_val *p, const cu_mask *mask)
+{
+    yyjson_mut_val *keep;
+    size_t i;
+    if (!g_log_mask) return;
+    if (!mask) {
+        p_null(p, "mask");
+        return;
+    }
+    keep = yyjson_mut_obj_add_arr(g_doc, p, "mask");
+    for (i = 0; i < mask->nkeep; i++) yyjson_mut_arr_add_strcpy(g_doc, keep, mask->keep[i]);
+}
+
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, const cu_mask *mask,
+                   cu_shot *out, cu_error *err)
 {
     yyjson_mut_val *p = params();
     yyjson_val *v;
@@ -842,10 +868,11 @@ bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim,
     else p_null(p, "display_id");
     p_num(p, "jpeg_quality", jpeg_quality);
     p_int(p, "max_dim", max_dim);
+    p_mask(p, mask);
     return take("screenshot", p, &v, &canned, err) && conv_shot(v, out, err);
 }
 
-bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height,
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height, const cu_mask *mask,
                     cu_image *out, cu_error *err)
 {
     yyjson_mut_val *p = params(), *region = yyjson_mut_arr(g_doc);
@@ -858,6 +885,7 @@ bool cu_zoom_region(uint32_t display_id, double x, double y, double width, doubl
     p_int(p, "display_id", display_id);
     yyjson_mut_obj_add_val(g_doc, p, "region_screen", region);
     p_num(p, "jpeg_quality", 0.85);
+    p_mask(p, mask);
     return take("zoom_region", p, &v, &canned, err) && conv_image(v, out, err);
 }
 

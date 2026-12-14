@@ -715,6 +715,46 @@ static void check_hideable_rule(void)
     }
 }
 
+/* The screenshot's mask rule (keys_window_masked): the windows that
+   survive a hide and belong to no kept app are covered in gray. */
+static void check_masked_rule(void)
+{
+    static const char *const keep[] = { "com.apple.TextEdit", "com.apple.Stickies" };
+    static const struct {
+        int64_t layer;
+        double alpha;
+        bool own, window_server;
+        const char *bundle;
+        bool want;
+    } cases[] = {
+        { 0, 1.0, false, false, "com.apple.TextEdit", false },   /* kept */
+        { 3, 1.0, false, false, "com.apple.Stickies", false },   /* kept, floating */
+        { 0, 1.0, false, false, "com.apple.Safari", true },      /* not kept */
+        { 23, 1.0, false, false, "com.example.Hud", true },      /* just below the menu bar */
+        { 0, 1.0, false, false, NULL, true },                    /* not an app: a Tk or Java window */
+        { 0, 1.0, false, false, "", true },                      /* an app with no bundle id */
+        { 24, 1.0, false, false, "com.example.Hud", false },     /* the menu bar's level */
+        { 25, 1.0, false, false, "com.example.Purser", false },  /* a status item */
+        { -1, 1.0, false, false, "com.example.Below", false },   /* the desktop */
+        { 0, 0.0, false, false, "com.apple.Safari", false },     /* invisible */
+        { 0, 1.0, true, false, "dev.mavergreen.computer-use", false }, /* this process's panel */
+        { 0, 1.0, false, true, NULL, false },                    /* the window server's own */
+        { 20, 1.0, false, false, "com.apple.dock", false },
+        { 0, 1.0, false, false, "com.apple.systemuiserver", false },
+        { 0, 1.0, false, false, "com.apple.Spotlight", false },
+        { 0, 1.0, false, false, "com.apple.notificationcenterui", false },
+    };
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        checks++;
+        if (keys_window_masked(cases[i].layer, cases[i].alpha, cases[i].own, cases[i].window_server,
+                               cases[i].bundle, keep, 2) != cases[i].want) {
+            failures++;
+            fprintf(stderr, "FAIL masked rule %lu: want %d\n", (unsigned long)i, (int)cases[i].want);
+        }
+    }
+}
+
 static uint64_t want_uint(yyjson_val *want) { return yyjson_get_uint(yyjson_obj_get(want, "ok")); }
 
 static void check_parse_modifiers(yyjson_val *cases)
@@ -890,6 +930,7 @@ int main(int argc, char **argv)
     check_tiers();
     check_owner_rule();
     check_hideable_rule();
+    check_masked_rule();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

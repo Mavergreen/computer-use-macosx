@@ -63,9 +63,15 @@ bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
     cu_shot shot;
     text note = { NULL, 0, 0 };
     char *name = NULL;
+    cu_mask mask;
+    bool masking;
     if (!apps_hide(&appeared, &others, err)) return false;
-    if (!cu_screenshot(g_session.has_display ? &g_session.display : NULL, SHOT_QUALITY, MAX_DIM, &shot, err))
-        return false;
+    masking = apps_mask(&mask);
+    ok = cu_screenshot(g_session.has_display ? &g_session.display : NULL, SHOT_QUALITY, MAX_DIM,
+                       masking ? &mask : NULL, &shot, err);
+    free((void *)mask.keep);
+    if (!ok) return false;
+    ok = false;
     g_session.has_shot = true;
     g_session.shot.width = shot.width;
     g_session.shot.height = shot.height;
@@ -94,6 +100,16 @@ bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
         text_putf(&hidden, "%lu other apps not granted for this session are hidden.", (unsigned long)others);
         out_text_n(out, hidden.s, hidden.n);
         free(hidden.s);
+    }
+    if (shot.masked) {
+        text covered = { NULL, 0, 0 };
+        if (shot.masked == 1)
+            text_puts(&covered, "1 window of an app not granted for this session is covered in gray.");
+        else
+            text_putf(&covered, "%lu windows of apps not granted for this session are covered in gray.",
+                      (unsigned long)shot.masked);
+        out_text_n(out, covered.s, covered.n);
+        free(covered.s);
     }
     if (save_arg && value_truthy(save_arg) && !save("Screenshot", shot.base64, out, err)) goto done;
     out_image(out, shot.base64);
@@ -124,7 +140,8 @@ bool t_zoom(yyjson_val *args, tool_out *out, cu_error *err)
     double r[4], x0, y0, x1, y1;
     size_t i;
     cu_image image;
-    bool ok;
+    cu_mask mask;
+    bool ok, masking;
     if (!yyjson_is_arr(region) || yyjson_arr_size(region) != 4) {
         out_error(out, "region must be an array of length 4: [x0, y0, x1, y1]");
         return true;
@@ -157,7 +174,10 @@ bool t_zoom(yyjson_val *args, tool_out *out, cu_error *err)
         return false;
     }
     if (!apps_hide(NULL, NULL, err)) return false;
-    if (!cu_zoom_region(f->display_id, x0, y0, x1 - x0, y1 - y0, &image, err)) return false;
+    masking = apps_mask(&mask);
+    ok = cu_zoom_region(f->display_id, x0, y0, x1 - x0, y1 - y0, masking ? &mask : NULL, &image, err);
+    free((void *)mask.keep);
+    if (!ok) return false;
     ok = !(save_arg && value_truthy(save_arg)) || save("Zoom image", image.base64, out, err);
     if (ok) out_image(out, image.base64);
     free(image.base64);

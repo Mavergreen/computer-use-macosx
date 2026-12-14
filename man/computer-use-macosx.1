@@ -69,9 +69,14 @@ Under
 the walk goes through the terminals of its attached clients.
 .Ss Hiding
 Apps that are not granted are hidden before each screenshot and action,
-so their windows are not in the screenshot; see
+so their windows are not in the screenshot.
+A window that is still on screen at capture, such as one of a program
+that is not an app bundle and so cannot be hidden, is covered in flat
+gray when no granted app owns it, and the screenshot says how many
+windows were covered; a click there is refused.
+See
 .Sx CAVEATS
-for what hiding does not cover.
+for what neither covers.
 They are shown again after
 .Ev CU_MAVERICKS_UNHIDE_IDLE
 seconds without a request, and when
@@ -150,25 +155,25 @@ object of the server's entry in a Claude Code configuration.
 .Xr screencapture 1 ,
 .Xr tmux 1
 .Sh CAVEATS
-Screenshots are filtered by hiding apps, not by editing the image, so a
-screenshot can still show:
+Screenshots are filtered by hiding apps and then covering what is left of
+the apps not granted, so a screenshot can still show:
 .Bl -bullet
-.It
-windows of programs that are not app bundles, such as a Java or Tk
-window started from a terminal, which cannot be hidden;
 .It
 the menu bar and its menu extras, the Dock with the icons of every
 running app, Notification Center banners, Spotlight, and the desktop
 picture and icons;
 .It
-windows at or above the menu bar's level;
+windows at or above the menu bar's level, such as open menus and some
+alerts, which are never covered;
 .It
-an app that launched or unhid itself after the hide and before the
-capture; it is hidden at the next call;
+the position and size of a covered window;
 .It
-an app whose hide failed: Mac OS X 10.9 reports a hide as failed even
-when it worked, so a real failure goes unnoticed.
+an app that put a window on screen between the window list and the
+capture; it is hidden at the next call.
 .El
+.Pp
+While the screen is locked, a screenshot shows the lock screen and covers
+nothing.
 .Pp
 With
 .Ev CU_MAVERICKS_APPROVALS

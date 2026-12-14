@@ -29,7 +29,18 @@ typedef struct {
     uint32_t display_id;
     int64_t origin_x, origin_y;     /* of the display, in points */
     int64_t display_width, display_height;  /* of the display, in pixels */
+    size_t masked;                  /* windows covered in gray (cu_mask) */
 } cu_shot;
+
+/* Which windows a capture may show, with approvals on: a window still on
+   screen after the hide is covered in flat gray when it is one
+   cu_hide_apps would take off (cu_window's hideable rule) but its app is
+   not in keep, or when no app owns it (no bundle id), unless the window
+   server does. keep holds the granted apps less the hosts. */
+typedef struct {
+    const char *const *keep;
+    size_t nkeep;
+} cu_mask;
 
 /* A capture of part of a display. */
 typedef struct {
@@ -93,10 +104,11 @@ void cu_run_main_loop(void);
 bool cu_hosts(const char *const **bundles, size_t *n, const char **reason, cu_error *err);
 
 bool cu_list_displays(cu_display **out, size_t *count, cu_error *err);
-/* display_id NULL: the main display. */
-bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, cu_shot *out, cu_error *err);
-/* The region is in global points. */
-bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height,
+/* display_id NULL: the main display. mask NULL: every window shows. */
+bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, const cu_mask *mask,
+                   cu_shot *out, cu_error *err);
+/* The region is in global points. mask as for cu_screenshot. */
+bool cu_zoom_region(uint32_t display_id, double x, double y, double width, double height, const cu_mask *mask,
                     cu_image *out, cu_error *err);
 bool cu_write_jpeg_to_disk(const char *base64, char **path, cu_error *err);
 

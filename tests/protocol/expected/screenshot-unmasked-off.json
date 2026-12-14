@@ -1,0 +1,14 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"},{\"type\":\"text\",\"text\":\"App approvals are off (CU_MAVERICKS_APPROVALS=off), so every app is granted and nothing else is hidden.\"}],\"isError\":false}}"
+],
+"calls": [
+["list_window_locations", {"bundle_ids": ["com.example.Host"]}],
+["hide_apps", {"keep": [], "others": false}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "mask": null, "max_dim": 1600}],
+["list_displays", {}],
+["unhide_apps", {}]
+],
+"exit": 0
+}

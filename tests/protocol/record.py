@@ -142,7 +142,7 @@ def main(argv):
     with open(scenario_path) as f:
         scenario = json.load(f)
     unknown = set(scenario) - set(["host_bundle", "host_bundles", "host_reason", "env", "listdir", "canned",
-                                 "input", "exemptions", "engine_only", "engine_canned", "lock_holder"])
+                                 "input", "exemptions", "engine_only", "engine_canned", "lock_holder", "log_mask"])
     if unknown:
         sys.stderr.write("record.py: unknown scenario keys: %s\n" % sorted(unknown))
         return 2

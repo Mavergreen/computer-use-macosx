@@ -1,0 +1,27 @@
+{
+"stdout": [
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"computer-use-macosx\",\"version\":\"0.5.0\"}}}",
+"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"2 windows of apps not granted for this session are covered in gray.\"},{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"image\",\"data\":\"Wk9PTQ==\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}",
+"{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"1 window of an app not granted for this session is covered in gray.\"},{\"type\":\"image\",\"data\":\"SU1H\",\"mimeType\":\"image/jpeg\"}],\"isError\":false}}"
+],
+"calls": [
+["resolve_app", {"name": "com.apple.TextEdit"}],
+["app_tier", {"bundle_id": "com.apple.TextEdit"}],
+["resolve_app", {"name": "com.example.Host"}],
+["app_tier", {"bundle_id": "com.example.Host"}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.example.Host"], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "mask": ["com.apple.TextEdit"], "max_dim": 1600}],
+["list_displays", {}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.example.Host"], "others": true}],
+["zoom_region", {"display_id": 69731906, "jpeg_quality": 0.85, "mask": ["com.apple.TextEdit"], "region_screen": [0.0, 0.0, 100.0, 100.0]}],
+["list_window_locations", {"bundle_ids": []}],
+["hide_apps", {"keep": ["com.apple.TextEdit", "com.example.Host"], "others": true}],
+["screenshot", {"display_id": null, "jpeg_quality": 0.65, "mask": ["com.apple.TextEdit"], "max_dim": 1600}],
+["list_displays", {}],
+["unhide_apps", {}]
+],
+"exit": 0
+}
