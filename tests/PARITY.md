@@ -278,7 +278,9 @@ re-expected it. The departures are:
   the front within the wait, and `tests/desktop/expected.json` says
   `Opened "Stickies".` where Python said `Opened "Stickies". launched, but
   not confirmed frontmost within 3.0s; verify focus with a screenshot
-  before typing` (the file has no field for Python's wording). The host
+  before typing` (the file has no field for Python's wording). Since the
+  slower CI guest can still miss the wait, `drive.py` drops that note
+  from every reply before comparing. The host
   is hidden by that same `open_application`, so after the scenario places
   TextEdit over a note, the windows at the click point read `Stickies`,
   `Stickies` where Python's read `TextEdit`, `Stickies`; the click that
@@ -540,9 +542,10 @@ normalized or left out:
 | TextEdit's window positions | Not recorded; only the `visible` of the process, through System Events. |
 | Timing | The idle unhide (`CU_MAVERICKS_UNHIDE_IDLE=3`) and the unhide on exit are checked by polling for up to 10 and 5 seconds. Stickies copies asynchronously, so the batch ends with a 1-second `wait` before `read_clipboard`. |
 
-`open_application` always says `launched, but not confirmed frontmost within
-3.0s`: `NSWorkspace activeApplication` returns nil in a process that is not an
-application, as both engines are, so neither ever confirms. The guard still
+`open_application`'s note `launched, but not confirmed frontmost within
+3.0s; verify focus with a screenshot before typing` is dropped from every
+reply: whether the app reaches the front within the wait depends on the
+machine, and `drive.py` checks the front itself before each input step. The guard still
 sees TextEdit in front, through `frontmostApplication`.
 
 Before each step that posts keys or clicks, `drive.py` requires the app the

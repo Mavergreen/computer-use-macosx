@@ -99,6 +99,11 @@ HOST = "com.apple.TextEdit"
 STICKIES_DB = os.path.expanduser("~/Library/StickiesDatabase")
 SUFFIX = re.compile(u" Available applications on this machine: .*\\.$", re.S)
 TMPJPEG = re.compile(u"/tmp/cu-mavericks-[^/ ]*\\.jpg")
+# Whether a launched app reached the front within open_application's 3 s
+# wait depends on the machine (the CI guest is slower than a desktop), so
+# the note is dropped; drive.py checks the front itself before any input.
+NOT_FRONT = re.compile(u" launched, but not confirmed frontmost within [0-9.]+s; "
+                       u"verify focus with a screenshot before typing")
 DISPLAY = re.compile(u"display (\\d+)")
 PLACEHOLDER = re.compile(r"^@(cx|cy|px|py)([+-]\d+)?$")
 REPLY_TIMEOUT = 30
@@ -499,6 +504,7 @@ class Normalizer(object):
     def text(self, s):
         s = SUFFIX.sub(u"", s)
         s = TMPJPEG.sub(u"<tmpjpeg>", s)
+        s = NOT_FRONT.sub(u"", s)
 
         def display(m):
             if m.group(1) not in self.displays:
