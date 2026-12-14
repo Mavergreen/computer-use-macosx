@@ -1,0 +1,149 @@
+.Dd December 14, 2026
+.Dt COMPUTER-USE-MACOSX 1
+.Os Mavergreen
+.Sh NAME
+.Nm computer-use-macosx
+.Nd computer-use MCP server for Mac OS X 10.9 Mavericks
+.Sh SYNOPSIS
+.Nm
+.Sh DESCRIPTION
+.Nm
+is a Model Context Protocol server that lets an AI client see and drive
+the desktop of the logged-in user: it takes screenshots, moves and clicks
+the pointer, types, and opens apps.
+An MCP client such as Codex or Claude Code starts it and speaks JSON-RPC
+over its standard input and output; it takes no arguments and is not meant
+to be run by hand.
+.Pp
+It must run inside the user's Aqua session, as a child of a terminal or
+app on the desktop, not over
+.Xr ssh 1 .
+.Ss App approvals
+The client calls
+.Sy request_access
+with the apps it wants to use.
+.Nm
+then asks the user, both in the client, if the client can ask
+.Pq MCP elicitation ,
+and in a panel on the desktop.
+The first answer wins and the other question is withdrawn.
+.Pp
+A deny, an unticked box or a false answer lasts for the rest of the
+session.
+No answer within
+.Ev CU_MAVERICKS_APPROVAL_TIMEOUT
+seconds denies that call only; the client may ask again.
+.Pp
+Reading the clipboard, writing it, and system key combinations
+.Pq quit, switch apps, log out
+need the
+.Sy clipboardRead ,
+.Sy clipboardWrite
+or
+.Sy systemKeyCombos
+flag in
+.Sy request_access
+as well.
+.Ss Tiers
+Each granted app gets a tier from what it is:
+.Bl -tag -width "click-only"
+.It view-only
+browsers: screenshots only, no input
+.It click-only
+terminals and IDEs: clicks and scrolling, no typing or keys
+.It full
+every other app
+.El
+.Pp
+Input needs both the frontmost app and the app under the pointer granted
+at a tier that allows it.
+.Sy left_mouse_up
+is never refused, so a drag can always be finished.
+Grant Finder to click the desktop or the Dock.
+.Pp
+The terminal or app running the session, found by walking up the process
+tree
+is never granted and never receives input.
+Under
+.Xr tmux 1 ,
+the walk goes through the terminals of its attached clients.
+.Ss Hiding
+Apps that are not granted are hidden before each screenshot and action,
+so screenshots show only granted apps.
+They are shown again after
+.Ev CU_MAVERICKS_UNHIDE_IDLE
+seconds without a request, and when
+.Nm
+exits.
+Apps the user had hidden already stay hidden.
+.Ss One session at a time
+One session drives the desktop at a time.
+Another is refused, and told which process holds the lock.
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev CU_MAVERICKS_APPS
+Apps granted without asking, each at its tier: names or bundle ids,
+separated by commas.
+.It Ev CU_MAVERICKS_DENY
+Apps refused without asking, in the same form.
+.It Ev CU_MAVERICKS_GRANTS
+Flags granted without asking:
+.Sy clipboardRead ,
+.Sy clipboardWrite ,
+.Sy systemKeyCombos ,
+separated by commas.
+.It Ev CU_MAVERICKS_APPROVALS
+Set to
+.Sy off
+to grant every requested app at full, whatever it is, and every flag;
+ask no one; ignore
+.Ev CU_MAVERICKS_DENY ;
+and hide nothing but the session's own terminal, which is still refused
+input.
+The lock still applies.
+Any other non-empty value is an error.
+.It Ev CU_MAVERICKS_APPROVAL_TIMEOUT
+Seconds to wait for an answer to
+.Sy request_access .
+The default is 55, inside the minute some clients allow a tool call.
+.It Ev CU_MAVERICKS_UNHIDE_IDLE
+Seconds without a request before hidden apps are shown again.
+The default is 30.
+.It Ev CU_MAVERICKS_HOST
+Bundle ids of the apps hosting the session, separated by commas, used
+instead of walking the process tree; or
+.Sy none
+to guard no host at all.
+.It Ev CU_MAVERICKS_LOG
+The log file, appended to.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.cache/claude-mavericks/cu.log
+The default log.
+.It Pa $DARWIN_USER_TEMP_DIR/computer-use-macosx-UID.lock
+The desktop lock;
+.Ql getconf DARWIN_USER_TEMP_DIR
+names the directory.
+.El
+.Sh EXIT STATUS
+.Ex -std
+It exits 1 at start-up when the log cannot be opened or an environment
+variable above has a value it cannot use, and says why on standard error.
+.Sh EXAMPLES
+In Codex's
+.Pa ~/.codex/config.toml ,
+grant TextEdit and the clipboard up front, and refuse Mail:
+.Bd -literal -offset indent
+[mcp_servers.computer-use-macosx.env]
+CU_MAVERICKS_APPS = "TextEdit"
+CU_MAVERICKS_GRANTS = "clipboardRead,clipboardWrite"
+CU_MAVERICKS_DENY = "Mail"
+.Ed
+.Pp
+The same settings go in the
+.Qq env
+object of the server's entry in a Claude Code configuration.
+.Sh SEE ALSO
+.Xr screencapture 1 ,
+.Xr tmux 1

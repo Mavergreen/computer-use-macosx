@@ -29,9 +29,11 @@ slices="$(sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$root/bin/$product")" || {
 [ ! -e "$root/libexec/$product" ] || { echo "libexec/$product must not exist" >&2; exit 1; }
 test -f "$root/share/doc/$product/LICENSE-yyjson"
 grep -q 'MIT License' "$root/share/doc/$product/LICENSE-yyjson"
+cmp "$repo/man/$product.1" "$root/share/man/man1/$product.1"
 test -f "$work/${updater#/}/Contents/Info.plist"
 archive="$(dirname "$pkg")/$product-$version-macos-x86_64.tar.gz"
 sh "$SHIPYARD_SCRIPTS/check-standalone-archive.sh" --repo "$repo" "$archive"
 tar -xzf "$archive" -C "$work"
 cmp "$work/$product-$version/bin/$product" "$root/bin/$product"
 cmp "$work/$product-$version/share/doc/$product/LICENSE-yyjson" "$root/share/doc/$product/LICENSE-yyjson"
+cmp "$work/$product-$version/share/man/man1/$product.1" "$root/share/man/man1/$product.1"

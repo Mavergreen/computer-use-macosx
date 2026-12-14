@@ -41,6 +41,7 @@ target_include_directories(cu_yyjson PUBLIC "${CU_YYJSON_SOURCE_DIR}/src")
 set_target_properties(cu_yyjson PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(cu_yyjson PRIVATE -O2)
 install(FILES "${CU_YYJSON_SOURCE_DIR}/LICENSE" DESTINATION share/doc/computer-use-macosx RENAME LICENSE-yyjson)
+install(FILES man/computer-use-macosx.1 DESTINATION share/man/man1)
 
 add_executable(computer-use-macosx
   src/main.c
