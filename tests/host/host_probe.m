@@ -45,6 +45,23 @@ static int ask_tmux(int pid)
     return 0;
 }
 
+/* Asks the same question twice: the second answer comes from the cache. */
+static int ask_tmux_twice(int pid)
+{
+    const host_os *os = host_mac_os();
+    const char *argv[] = {"list-clients", NULL};
+    const char *why = "no reason given";
+    char *first = os->tmux(os->ctx, pid, argv, &why), *second;
+    long t0 = now_ms(), dt;
+    second = os->tmux(os->ctx, pid, argv, &why);
+    dt = now_ms() - t0;
+    printf("same: %s\n", first && second && strcmp(first, second) == 0 ? "yes" : "no");
+    printf("second_ms: %ld\n", dt);
+    free(first);
+    free(second);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     CFDictionaryRef session = CGSessionCopyCurrentDictionary();
@@ -58,8 +75,10 @@ int main(int argc, char **argv)
     CFRelease(session);
     if (argc == 3 && strcmp(argv[1], "--tmux") == 0)
         return ask_tmux(atoi(argv[2]));
+    if (argc == 3 && strcmp(argv[1], "--tmux-twice") == 0)
+        return ask_tmux_twice(atoi(argv[2]));
     if (argc != 1) {
-        fprintf(stderr, "usage: host_probe [--tmux PID]\n");
+        fprintf(stderr, "usage: host_probe [--tmux PID | --tmux-twice PID]\n");
         return 2;
     }
     host_find(host_mac_os(), (int)getpid(), &found);

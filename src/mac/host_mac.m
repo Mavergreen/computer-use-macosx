@@ -12,6 +12,7 @@
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -38,6 +39,10 @@ extern char **environ;
 #define TMUX_TIMEOUT_MS 1000
 #define TMUX_MAX_OUTPUT (1024 * 1024)
 #define READ_CHUNK 4096
+/* How long a tmux answer is reused: every guarded call walks the hosts
+   afresh, and under tmux that is two tmux runs on the main queue. */
+#define TMUX_CACHE_MS 2000
+#define TMUX_CACHE_SLOTS 4
 
 /* Reads pid's kinfo_proc. False with *why NULL when the process is gone,
    or with *why "not permitted" when sysctl refused. */
@@ -454,8 +459,87 @@ static char *mac_tmux(void *ctx, int server_pid, const char *const *argv,
     return out;
 }
 
+/* A successful tmux answer, kept TMUX_CACHE_MS for the same server and
+   arguments; a failure is never kept, so the next call asks again. */
+typedef struct {
+    char *key;      /* the server's pid and the arguments, joined */
+    char *out;
+    uint64_t at;
+} tmux_answer;
+
+static tmux_answer g_tmux_cache[TMUX_CACHE_SLOTS];
+static pthread_mutex_t g_tmux_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* "PID\x1fARG\x1fARG..."; malloc'd, NULL when out of memory. */
+static char *tmux_key(int server_pid, const char *const *argv)
+{
+    size_t n = 16, i;
+    char *key;
+    for (i = 0; argv[i]; i++)
+        n += strlen(argv[i]) + 1;
+    key = malloc(n);
+    if (!key)
+        return NULL;
+    snprintf(key, n, "%d", server_pid);
+    for (i = 0; argv[i]; i++) {
+        strcat(key, "\x1f");
+        strcat(key, argv[i]);
+    }
+    return key;
+}
+
+static char *copied(const char *s)
+{
+    char *c = malloc(strlen(s) + 1);
+    if (c)
+        strcpy(c, s);
+    return c;
+}
+
+static char *mac_tmux_cached(void *ctx, int server_pid, const char *const *argv,
+                             const char **why)
+{
+    char *key = tmux_key(server_pid, argv), *out = NULL;
+    uint64_t now = now_ms();
+    size_t i, slot = 0;
+    if (!key)
+        return mac_tmux(ctx, server_pid, argv, why);
+    pthread_mutex_lock(&g_tmux_lock);
+    for (i = 0; i < TMUX_CACHE_SLOTS && !out; i++)
+        if (g_tmux_cache[i].key && strcmp(g_tmux_cache[i].key, key) == 0 &&
+            now - g_tmux_cache[i].at < TMUX_CACHE_MS)
+            out = copied(g_tmux_cache[i].out);
+    pthread_mutex_unlock(&g_tmux_lock);
+    if (out) {
+        free(key);
+        return out;
+    }
+    out = mac_tmux(ctx, server_pid, argv, why);
+    if (!out) {
+        free(key);
+        return NULL;
+    }
+    pthread_mutex_lock(&g_tmux_lock);
+    /* the same key's slot, else an empty one, else the oldest */
+    for (i = 0; i < TMUX_CACHE_SLOTS; i++)
+        if (!g_tmux_cache[i].key || g_tmux_cache[i].at < g_tmux_cache[slot].at)
+            slot = i;
+    for (i = 0; i < TMUX_CACHE_SLOTS; i++)
+        if (g_tmux_cache[i].key && strcmp(g_tmux_cache[i].key, key) == 0)
+            slot = i;
+    free(g_tmux_cache[slot].key);
+    free(g_tmux_cache[slot].out);
+    g_tmux_cache[slot].out = copied(out);
+    g_tmux_cache[slot].key = g_tmux_cache[slot].out ? key : NULL;
+    if (!g_tmux_cache[slot].out)
+        free(key);
+    g_tmux_cache[slot].at = now_ms();
+    pthread_mutex_unlock(&g_tmux_lock);
+    return out;
+}
+
 static const host_os mac_os = {
-    NULL, mac_parent, mac_name, mac_regular_app, mac_tty, mac_tmux
+    NULL, mac_parent, mac_name, mac_regular_app, mac_tty, mac_tmux_cached
 };
 
 const host_os *host_mac_os(void)

@@ -77,6 +77,20 @@ if [ "$under_tmux" = yes ] && [ -z "$hosts" ]; then
   exit 1
 fi
 
+# spec: .superpowers/specs/2026-12-14-masked-screenshots-design.md item 4 -- a tmux answer is reused for 2 s, so a second walk runs no tmux
+tmux_ms=
+if [ "$under_tmux" = yes ] && [ -n "${TMUX:-}" ]; then
+  server="$(printf '%s\n' "$TMUX" | cut -d, -f2)"
+  "$tmp/host_probe" --tmux-twice "$server" > "$tmp/twice" 2>&1 || :
+  echo "host-live: asking this tmux server twice:"
+  sed 's/^/  /' "$tmp/twice"
+  tmux_ms="$(field second_ms "$tmp/twice")"
+  if [ "$(field same "$tmp/twice")" != yes ] || [ "${tmux_ms:-999}" -gt 5 ]; then
+    echo "FAIL: the second tmux answer was not reused" >&2
+    exit 1
+  fi
+fi
+
 # spec: .superpowers/specs/2026-12-09-host-detection-design.md "Intent" -- Codex starts MCP servers with an allowlisted environment, so neither $TMUX nor TERM_PROGRAM arrives
 status=0
 env -i HOME="$HOME" PATH=/usr/bin:/bin TERM="${TERM:-dumb}" "$tmp/host_probe" > "$tmp/stripped" 2>&1 || status=$?
@@ -147,4 +161,4 @@ fi
 kill -KILL "$stub" 2>/dev/null || :
 wait "$stub" 2>/dev/null || :
 stub=
-echo "PASS: the walk found '${hosts}' as run, stripped and without PATH; a silent tmux timed out in ${ms} ms; a gone binary failed in ${gone_ms} ms: $gone"
+echo "PASS: the walk found '${hosts}' as run, stripped and without PATH;${tmux_ms:+ a repeated tmux answer came in ${tmux_ms} ms;} a silent tmux timed out in ${ms} ms; a gone binary failed in ${gone_ms} ms: $gone"
