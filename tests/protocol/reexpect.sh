@@ -36,7 +36,7 @@ if [ -z "$runner" ]; then
   sh "$SHIPYARD_SCRIPTS/fetch_pinned_source.sh" "$(yy_field REPO)" "$(yy_field DIGEST)" \
     "$(yy_field SHA256)" "$YYJSON_SRC" >/dev/null
   $cc -std=c99 -O1 -I"$YYJSON_SRC/src" -c -o "$tmp/yyjson.o" "$YYJSON_SRC/src/yyjson.c"
-  $cc -std=c99 -Wall -Wextra -O1 -I"$YYJSON_SRC/src" -o "$tmp/runner" \
+  $cc -std=c99 -Wall -Wextra -O1 -I"$YYJSON_SRC/src" -DCU_VERSION='"0.5.0"' -o "$tmp/runner" \
     "$repo"/src/core/*.c "$tmp/yyjson.o" \
     "$proto/fake_backend.c" "$proto/fake_clock.c" "$proto/runner.c" -lm
   runner="$tmp/runner"

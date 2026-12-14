@@ -64,6 +64,7 @@ add_executable(computer-use-macosx
   src/mac/loop_gcd.m)
 set_target_properties(computer-use-macosx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(computer-use-macosx PRIVATE -fno-objc-arc -Wall -Werror)
+target_compile_definitions(computer-use-macosx PRIVATE CU_VERSION="${COMPUTER_USE_VERSION}")
 # spec: the compat guard's strict Objective-C analyzer reads an isKindOfClass: downcast only
 #       from optimized code (src/mac/backend.m's header says how the backend is written for it).
 target_compile_options(computer-use-macosx PRIVATE -Os)

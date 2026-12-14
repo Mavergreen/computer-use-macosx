@@ -514,6 +514,9 @@ class Normalizer(object):
 
     def value(self, v):
         if isinstance(v, dict):
+            if "serverInfo" in v and "version" in v["serverInfo"]:
+                # the package's version, which changes with every release
+                v = dict(v, serverInfo=dict(v["serverInfo"], version=u"<version>"))
             if v.get("type") == "image" and "data" in v:
                 raw = base64.b64decode(v["data"])
                 self.images.append(raw)

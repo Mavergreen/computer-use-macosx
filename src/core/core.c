@@ -15,6 +15,12 @@
 #include "text.h"
 #include "tools.h"
 
+/* The package version, from CMake (COMPUTER_USE_VERSION); the protocol
+   tests pass upstream's 0.5.0, which their recordings hold. */
+#ifndef CU_VERSION
+#error "define CU_VERSION as the package version"
+#endif
+
 #define DEFAULT_PROTOCOL "2024-11-05"
 
 core_session g_session;
@@ -422,7 +428,7 @@ static void initialize(yyjson_mut_doc *doc, yyjson_mut_val *msg, yyjson_val *par
     yyjson_mut_obj_add_obj(doc, yyjson_mut_obj_add_obj(doc, result, "capabilities"), "tools");
     info = yyjson_mut_obj_add_obj(doc, result, "serverInfo");
     yyjson_mut_obj_add_str(doc, info, "name", "computer-use-macosx");
-    yyjson_mut_obj_add_str(doc, info, "version", "0.5.0");
+    yyjson_mut_obj_add_str(doc, info, "version", CU_VERSION);
 }
 
 /* A message the server sends on its own (approval.h). */

@@ -68,7 +68,8 @@ fi
 
 proto="$repo/tests/protocol"
 src="$repo/src"
-yyflags="-I$YYJSON_SRC/src"
+# spec: the recordings hold upstream's serverInfo.version; CMake passes the package's own
+yyflags="-I$YYJSON_SRC/src -DCU_VERSION=\"0.5.0\""
 mkdir "$tmp/obj"
 for f in main sys_posix sys_files loop_shared loop_posix host_walk; do
   if ! $cc $cflags -c -o "$tmp/obj/$f.o" "$src/$f.c"; then
