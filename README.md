@@ -25,8 +25,3 @@ command = "/usr/local/mavergreen/computer-use-macosx/bin/computer-use-macosx"
   }
 }
 ```
-
-## Limitations
-
-- All apps are permitted
-- Screenshots aren't filtered
