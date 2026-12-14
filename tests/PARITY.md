@@ -130,6 +130,12 @@ re-expected it. The departures are:
   desktop, where Python failed only after the focus check and the hide
   (`type` with a number). What succeeded in Python still succeeds, with the
   same text: see "Text arguments" below.
+- `tools/list` gives each tool MCP's `annotations` with `readOnlyHint`:
+  true for `screenshot`, `zoom`, `cursor_position`,
+  `list_granted_applications`, `read_clipboard` and `wait`, false for the
+  rest, so a client can allow the looking tools on their own (`handshake`,
+  `simple-tools`, `listdir-rawbytes`, `tools-list-nonascii-app`,
+  `tools-list-rawbyte-app`).
 - `read_clipboard` after `write_clipboard` with a number or null answers
   with the text `"5"` or `""`. Python answered with the JSON value itself
   (`5`, `null`), which is not a text item (`simple-tools`).

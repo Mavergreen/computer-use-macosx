@@ -1203,6 +1203,20 @@ static const tool_def TOOLS[] = {
 #define NTOOLS (sizeof TOOLS / sizeof *TOOLS)
 
 static yyjson_mut_doc *g_tools;     /* the tools/list array */
+
+/* The tools that change nothing outside the session, so a client may allow
+   them freely or alone (MCP's readOnlyHint); every other tool says false. */
+static const char *const READ_ONLY[] = {
+    "screenshot", "zoom", "cursor_position", "list_granted_applications", "read_clipboard", "wait",
+};
+
+static bool read_only(const char *name)
+{
+    size_t k;
+    for (k = 0; k < sizeof READ_ONLY / sizeof *READ_ONLY; k++)
+        if (strcmp(name, READ_ONLY[k]) == 0) return true;
+    return false;
+}
 static bool g_takes_args[NTOOLS];
 
 void tools_init(void)
@@ -1239,6 +1253,8 @@ void tools_init(void)
         yyjson_mut_obj_add_str(g_tools, tool, "name", TOOLS[i].name);
         yyjson_mut_obj_add_str(g_tools, tool, "description", TOOLS[i].description);
         yyjson_mut_obj_add_val(g_tools, tool, "inputSchema", schema);
+        yyjson_mut_obj_add_bool(g_tools, yyjson_mut_obj_add_obj(g_tools, tool, "annotations"), "readOnlyHint",
+                                read_only(TOOLS[i].name));
         yyjson_mut_arr_append(list, tool);
     }
     free(suffix);
