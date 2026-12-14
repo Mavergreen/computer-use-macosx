@@ -1582,7 +1582,7 @@ OUT_OF_LINE static void add_instance(id a, const char *bundle_id, pid_t **pids, 
 /* The pids of every running instance of the app with this bundle id (an
    app can run more than once, as with open -n), malloc'd.
    runningApplications is run-loop-cached: pump first. */
-static pid_t *app_instances(const char *bundle_id, size_t *n)
+OUT_OF_LINE static pid_t *app_instances(const char *bundle_id, size_t *n)
 {
     pid_t *pids = xmalloc(sizeof *pids);
     *n = 0;
