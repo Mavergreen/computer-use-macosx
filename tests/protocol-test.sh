@@ -68,7 +68,7 @@ fi
 
 proto="$repo/tests/protocol"
 src="$repo/src"
-# spec: the recordings hold upstream's serverInfo.version; CMake passes the package's own
+# spec: .superpowers/specs/2026-12-14-masked-screenshots-design.md item 2 -- the recordings hold upstream's serverInfo.version; CMake passes the package's own
 yyflags="-I$YYJSON_SRC/src -DCU_VERSION=\"0.5.0\""
 mkdir "$tmp/obj"
 for f in main sys_posix sys_files loop_shared loop_posix host_walk; do

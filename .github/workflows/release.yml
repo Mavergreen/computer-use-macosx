@@ -138,17 +138,12 @@ jobs:
   required:
     name: required (release)
     if: always()
-    needs: [version-check, package, on-target]
+    needs: [version-check, package, on-target, scan, publish]
     runs-on: ubuntu-latest
-    env:
-      RESULT: ${{ toJSON(needs) }}
-      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     steps:
-      - run: |
-          test "$(jq -r '."version-check".result' <<< "$RESULT")" = success
-          test "$(jq -r '.package.result' <<< "$RESULT")" = success
-          result="$(jq -r '."on-target".result' <<< "$RESULT")"
-          test "$result" = success || { test "$FORK_PR" = true && test "$result" = skipped; }
+      - uses: Mavergreen/shipyard/.github/actions/required-gate@v1
+        with:
+          needs: ${{ toJSON(needs) }}
 
   scan:
     if: needs.version-check.outputs.publish == 'yes'
