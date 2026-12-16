@@ -619,7 +619,23 @@ OUT_OF_LINE static id redrawn(id rep, NSSize size, NSRect dst, NSRect src)
 
 static CGImageRef display_image(CGDirectDisplayID did, const cu_mask *mask, size_t *masked);
 
-static void screenshot_buttons(const cu_mask *mask, CGRect bounds, cu_shot *shot);
+static bool screen_locked(void);
+static void screenshot_buttons(const cu_mask *mask, cu_shot *shot);
+
+#if CU_AX_DIAGNOSTIC
+static void report_capture(const cu_shot *shot, bool trusted, bool locked, bool buttons, bool eligible)
+{
+    fprintf(stderr, "AX_CAPTURE {\"trusted\":%s,\"locked\":%s,\"buttons\":%s,"
+            "\"eligible\":%s,\"masked\":%s,\"width\":%lld,\"height\":%lld,"
+            "\"display_id\":%u,\"origin_x\":%lld,\"origin_y\":%lld,"
+            "\"display_width\":%lld,\"display_height\":%lld}\n",
+            trusted ? "true" : "false", locked ? "true" : "false", buttons ? "true" : "false",
+            eligible ? "true" : "false", shot->masked ? "true" : "false",
+            (long long)shot->width, (long long)shot->height, (unsigned)shot->display_id,
+            (long long)shot->origin_x, (long long)shot->origin_y,
+            (long long)shot->display_width, (long long)shot->display_height);
+}
+#endif
 
 OUT_OF_LINE static bool bitmap_matches(id rep, const cu_shot *shot)
 {
@@ -670,8 +686,25 @@ bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim,
         out->display_height = h;
         out->masked = masked;
         out->nbuttons = 0;
-        if (mask && mask->buttons && mask->nkeep && !masked && bitmap_matches(rep, out))
-            screenshot_buttons(mask, bounds, out);
+        /* Only describe frames that agree with to_screen's mapping. */
+        bool buttons = mask && mask->buttons;
+        bool candidate = buttons && mask->nkeep && !masked && bitmap_matches(rep, out) &&
+                         !CGRectIsEmpty(bounds) && bounds.size.width == out->display_width &&
+                         bounds.size.height == out->display_height && bounds.origin.x == out->origin_x &&
+                         bounds.origin.y == out->origin_y;
+#if CU_AX_DIAGNOSTIC
+        /* Also sample the controls when the normal path would short-circuit. */
+        bool locked = screen_locked();
+        bool eligible = candidate && !locked;
+        bool trusted = AXIsProcessTrusted();
+#else
+        bool eligible = candidate && !screen_locked();
+        bool trusted = eligible && AXIsProcessTrusted();
+#endif
+        if (eligible && trusted) screenshot_buttons(mask, out);
+#if CU_AX_DIAGNOSTIC
+        report_capture(out, trusted, locked, buttons, eligible);
+#endif
         return true;
     }
 }
@@ -2164,12 +2197,8 @@ static void ax_button(AXUIElementRef system, AXUIElementRef child, cu_shot *shot
     CFRelease(title);
 }
 
-static void screenshot_buttons(const cu_mask *mask, CGRect bounds, cu_shot *shot)
+static void screenshot_buttons(const cu_mask *mask, cu_shot *shot)
 {
-    /* Only describe frames that agree with to_screen's mapping. */
-    if (CGRectIsEmpty(bounds) || bounds.size.width != shot->display_width ||
-        bounds.size.height != shot->display_height || bounds.origin.x != shot->origin_x ||
-        bounds.origin.y != shot->origin_y || screen_locked() || !AXIsProcessTrusted()) return;
     NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
     if (![front isKindOfClass:CLASS(NSRunningApplication)]) return;
     pid_t pid = [front processIdentifier];

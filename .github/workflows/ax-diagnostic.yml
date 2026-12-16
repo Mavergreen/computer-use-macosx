@@ -20,13 +20,14 @@ jobs:
       - name: Build the probe in the server executable
         run: |
           set -eu
-          python3 -B -m unittest discover -s tests/action-review -p test_ax_report.py
+          python3 -B -m unittest discover -s tests/action-review -p 'test_ax*.py'
           mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
           version="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product computer-use-macosx --mode "$mode")"
           build="$RUNNER_TEMP/ax-build"
           shipyard-cmake --preset x86_64 -B "$build" -DCOMPUTER_USE_VERSION="$version" -DCU_AX_DIAGNOSTIC=ON
-          shipyard-cmake --build "$build" --target computer-use-macosx
+          shipyard-cmake --build "$build" --target computer-use-macosx ax-fixture
           cp "$build/computer-use-macosx" ./computer-use-macosx
+          cp -R "$build/ax-fixture.app" ./ax-fixture.app
           sha256sum computer-use-macosx
       - uses: Mavergreen/mavericks-vm@v1
         with:
@@ -40,16 +41,21 @@ jobs:
               if test -d "$app"; then echo "Present $app"; else echo "Absent $app"; fi
             done
             /usr/local/bin/guest-macosx-aqua "$PWD/computer-use-macosx" --ax-diagnostic > /tmp/ax-report.json
+            /usr/local/bin/guest-macosx-aqua /usr/bin/python2.7 -B tests/action-review/ax_guest.py --disposable-guest > /tmp/ax-no-permission.json
       - name: Validate the guest report
         shell: bash
         run: |
           set -euo pipefail
           ssh -F "$HOME/.ssh/config" -n mavericks 'cat /tmp/ax-report.json' |
             python3 tests/action-review/ax_report.py > "$RUNNER_TEMP/ax-report.json"
-          cat "$RUNNER_TEMP/ax-report.json"
+          ssh -F "$HOME/.ssh/config" -n mavericks 'cat /tmp/ax-no-permission.json' |
+            python3 tests/action-review/ax_report.py --no-ax > "$RUNNER_TEMP/ax-no-permission.json"
+          cat "$RUNNER_TEMP/ax-report.json" "$RUNNER_TEMP/ax-no-permission.json"
       - uses: actions/upload-artifact@v7
         with:
           name: ax-diagnostic
-          path: ${{ runner.temp }}/ax-report.json
+          path: |
+            ${{ runner.temp }}/ax-report.json
+            ${{ runner.temp }}/ax-no-permission.json
           if-no-files-found: error
           retention-days: 7

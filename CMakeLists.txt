@@ -71,6 +71,12 @@ target_compile_options(computer-use-macosx PRIVATE -Os)
 option(CU_AX_DIAGNOSTIC "Include the disposable desktop trust probe" OFF)
 if(CU_AX_DIAGNOSTIC)
   target_compile_definitions(computer-use-macosx PRIVATE CU_AX_DIAGNOSTIC=1)
+  add_executable(ax-fixture MACOSX_BUNDLE tests/action-review/ax_fixture.m)
+  set_target_properties(ax-fixture PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME "Button Fixture"
+    MACOSX_BUNDLE_GUI_IDENTIFIER local.mavergreen.ButtonFixture)
+  target_compile_options(ax-fixture PRIVATE -fno-objc-arc -Wall -Werror)
+  target_link_libraries(ax-fixture PRIVATE "-framework AppKit" "-framework Foundation")
 endif()
 target_link_libraries(computer-use-macosx PRIVATE cu_yyjson
   "-framework AppKit" "-framework ApplicationServices" "-framework Foundation")
