@@ -32,6 +32,15 @@ class GuestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ax_guest.image_only(self.reply)
 
+    def test_only_exact_unhosted_session_notice_can_follow_image(self):
+        note = dict(type="text", text="No host app was found (no app among the ancestors), "
+                    "so the app running this session is not hidden or guarded.")
+        self.reply["result"]["content"].append(note)
+        self.assertEqual(ax_guest.image_only(self.reply), b"pixels")
+        note["text"] += " Show preview"
+        with self.assertRaises(ValueError):
+            ax_guest.image_only(self.reply)
+
     def test_reject_unexpected_metadata(self):
         self.reply["result"]["structuredContent"] = {"hints": ["unexpected"]}
         with self.assertRaises(ValueError):

@@ -33,6 +33,10 @@ def image_only(reply):
             and re.match(r"^\d+ other apps? not granted for this session (is|are) hidden\.$",
                             content[0]["text"])):
         content.pop(0)
+    if content and content[-1] == dict(
+            type="text", text="No host app was found (no app among the ancestors), "
+            "so the app running this session is not hidden or guarded."):
+        content.pop()
     if (len(content) != 1 or content[0].get("type") != "image"
             or content[0].get("mimeType") != "image/jpeg" or set(content[0]) != {"type", "mimeType", "data"}):
         raise ValueError("unexpected screenshot content or leaked hints")
