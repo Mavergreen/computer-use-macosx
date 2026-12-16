@@ -1,0 +1,55 @@
+name: Mavericks Accessibility diagnostic
+
+on:
+  push:
+    branches: [2026-12-16-computer-use-review]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Build the probe in the server executable
+        run: |
+          set -eu
+          python3 -B -m unittest discover -s tests/action-review -p test_ax_report.py
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          version="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product computer-use-macosx --mode "$mode")"
+          build="$RUNNER_TEMP/ax-build"
+          shipyard-cmake --preset x86_64 -B "$build" -DCOMPUTER_USE_VERSION="$version" -DCU_AX_DIAGNOSTIC=ON
+          shipyard-cmake --build "$build" --target computer-use-macosx
+          cp "$build/computer-use-macosx" ./computer-use-macosx
+          sha256sum computer-use-macosx
+      - uses: Mavergreen/mavericks-vm@v1
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          aqua-session: true
+          copyback: false
+          run: |
+            set -eu
+            test "$(sw_vers -productVersion)" = 10.9.5
+            for app in /System/Library/CoreServices/Finder.app /Applications/TextEdit.app /Applications/Safari.app /Applications/Firefox.app /Applications/Xcode.app /Applications/Utilities/Terminal.app "/Applications/System Preferences.app"; do
+              if test -d "$app"; then echo "Present $app"; else echo "Absent $app"; fi
+            done
+            /usr/local/bin/guest-macosx-aqua "$PWD/computer-use-macosx" --ax-diagnostic > /tmp/ax-report.json
+      - name: Validate the guest report
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -F "$HOME/.ssh/config" -n mavericks 'cat /tmp/ax-report.json' |
+            python3 tests/action-review/ax_report.py > "$RUNNER_TEMP/ax-report.json"
+          cat "$RUNNER_TEMP/ax-report.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ax-diagnostic
+          path: ${{ runner.temp }}/ax-report.json
+          if-no-files-found: error
+          retention-days: 7

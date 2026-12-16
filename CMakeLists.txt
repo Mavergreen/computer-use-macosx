@@ -68,6 +68,10 @@ target_compile_definitions(computer-use-macosx PRIVATE CU_VERSION="${COMPUTER_US
 # spec: the compat guard's strict Objective-C analyzer reads an isKindOfClass: downcast only
 #       from optimized code (src/mac/backend.m's header says how the backend is written for it).
 target_compile_options(computer-use-macosx PRIVATE -Os)
+option(CU_AX_DIAGNOSTIC "Include the disposable desktop trust probe" OFF)
+if(CU_AX_DIAGNOSTIC)
+  target_compile_definitions(computer-use-macosx PRIVATE CU_AX_DIAGNOSTIC=1)
+endif()
 target_link_libraries(computer-use-macosx PRIVATE cu_yyjson
   "-framework AppKit" "-framework ApplicationServices" "-framework Foundation")
 mavericks_assert_binary_compatible(computer-use-macosx OBJC_STRICT)

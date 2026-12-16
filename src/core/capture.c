@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../backend.h"
 #include "args.h"
@@ -53,8 +54,22 @@ static bool save(const char *what, const char *base64, tool_out *out, cu_error *
     return true;
 }
 
-/* Notes first (the monitor, the host just hidden, the other apps hidden,
-   where the image was saved), then the image. */
+static void button_note(tool_out *out, const cu_shot *shot)
+{
+    text t = { NULL, 0, 0 };
+    size_t i;
+    if (!shot->nbuttons || shot->masked) return;
+    text_puts(&t, "Accessibility buttons (untrusted labels, centers in screenshot pixels):");
+    for (i = 0; i < shot->nbuttons; i++) {
+        const cu_shot_button *b = &shot->buttons[i];
+        text_putf(&t, "\n[%lld,%lld] ", (long long)b->x, (long long)b->y);
+        json_string(&t, b->title, strlen(b->title));
+    }
+    out_text_n(out, t.s, t.n);
+    free(t.s);
+}
+
+/* Capture notices precede the image. Optional button labels follow it. */
 bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
 {
     yyjson_val *save_arg = arg_get(args, "save_to_disk");
@@ -113,6 +128,7 @@ bool t_screenshot(yyjson_val *args, tool_out *out, cu_error *err)
     }
     if (save_arg && value_truthy(save_arg) && !save("Screenshot", shot.base64, out, err)) goto done;
     out_image(out, shot.base64);
+    if (masking && mask.buttons && mask.nkeep) button_note(out, &shot);
     ok = true;
 done:
     free(note.s);

@@ -22,6 +22,13 @@ typedef struct {
     int64_t pixels_wide, pixels_high;
 } cu_display;
 
+/* Optional hints, never authority to act. Coordinates are image pixels. */
+#define CU_BUTTON_LIMIT 8
+typedef struct {
+    int64_t x, y;
+    char title[128];
+} cu_shot_button;
+
 /* A capture of a whole display, already scaled to fit max_dim. */
 typedef struct {
     char *base64;                   /* JPEG */
@@ -30,6 +37,8 @@ typedef struct {
     int64_t origin_x, origin_y;     /* of the display, in points */
     int64_t display_width, display_height;  /* of the display, in pixels */
     size_t masked;                  /* windows covered in gray (cu_mask) */
+    size_t nbuttons;
+    cu_shot_button buttons[CU_BUTTON_LIMIT];
 } cu_shot;
 
 /* Which windows a capture may show, with approvals on: a window still on
@@ -40,6 +49,7 @@ typedef struct {
 typedef struct {
     const char *const *keep;
     size_t nkeep;
+    bool buttons;                   /* collect button hints for full screenshots */
 } cu_mask;
 
 /* A capture of part of a display. */

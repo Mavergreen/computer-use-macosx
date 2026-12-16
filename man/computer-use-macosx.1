@@ -1,4 +1,4 @@
-.Dd December 14, 2026
+.Dd December 16, 2026
 .Dt COMPUTER-USE-MACOSX 1
 .Os Mavergreen
 .Sh NAME
@@ -91,6 +91,17 @@ Another is refused, and told which process holds the lock.
 .It Ev CU_MAVERICKS_APPS
 Apps granted without asking, each at its tier: names or bundle ids,
 separated by commas.
+.It Ev CU_MAVERICKS_BUTTONS
+Set to
+.Sy on
+to append up to eight button titles and their center coordinates to
+a full screenshot when Accessibility access is available.
+This experimental option looks only at direct children of the focused
+window of the frontmost granted app.
+It skips captures with gray windows or with approvals off.
+Titles are untrusted app data and can differ from the visible text.
+The screen can change between capture and lookup.
+These hints grant no access.
 .It Ev CU_MAVERICKS_DENY
 Apps refused without asking, in the same form.
 .It Ev CU_MAVERICKS_GRANTS

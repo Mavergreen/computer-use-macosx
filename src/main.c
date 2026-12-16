@@ -15,6 +15,47 @@
 #include "sys.h"
 #include "sys_posix.h"
 
+#ifdef CU_AX_DIAGNOSTIC
+#include <ApplicationServices/ApplicationServices.h>
+#include <inttypes.h>
+
+static int ax_diagnostic(void)
+{
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    CFTypeRef value;
+    bool locked;
+    cu_error err;
+    cu_display *displays;
+    size_t count, i;
+    int status = 1;
+
+    if (!session) return 1;
+    value = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+    if (value && CFGetTypeID(value) != CFBooleanGetTypeID()) {
+        CFRelease(session);
+        return 1;
+    }
+    locked = value && CFBooleanGetValue((CFBooleanRef)value);
+    CFRelease(session);
+
+    if (!cu_list_displays(&displays, &count, &err)) return 1;
+    for (i = 0; i < count; i++) {
+        const cu_display *d = &displays[i];
+        if (!d->is_main) continue;
+        if (d->width <= 0 || d->height <= 0 || d->pixels_wide <= 0 || d->pixels_high <= 0) break;
+        printf("{\"trusted\":%s,\"locked\":%s,\"display_count\":%zu,"
+               "\"width_points\":%" PRId64 ",\"height_points\":%" PRId64 ","
+               "\"width_pixels\":%" PRId64 ",\"height_pixels\":%" PRId64 "}\n",
+               AXIsProcessTrusted() ? "true" : "false", locked ? "true" : "false",
+               count, d->width, d->height, d->pixels_wide, d->pixels_high);
+        status = 0;
+        break;
+    }
+    free(displays);
+    return status;
+}
+#endif
+
 /* The arguments, each in double quotes, for the "started" log line. */
 static char *args_text(int argc, char **argv)
 {
@@ -39,6 +80,9 @@ int main(int argc, char **argv)
     core_env env;
     cu_error err;
     char *args;
+#ifdef CU_AX_DIAGNOSTIC
+    if (argc == 2 && !strcmp(argv[1], "--ax-diagnostic")) return ax_diagnostic();
+#endif
     cu_backend_init();
     if (!sys_open_log(sys_home())) {
         fprintf(stderr, "computer-use-macosx: cannot open the log: %s\n", strerror(errno));

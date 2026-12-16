@@ -42,6 +42,9 @@ typedef enum { OWNER_APP, OWNER_FRONTMOST, OWNER_FINDER, OWNER_UNKNOWN } keys_ow
 
 typedef struct { double x, y, width, height; } keys_rect;
 
+/* Compute a button center in image pixels and its corresponding global hit point. */
+bool keys_button_center(const cu_shot *shot, keys_rect frame, cu_shot_button *b, cu_point *hit);
+
 /* The rule, for a window at layer:
    - the window server's own (window_server: owned by the WindowServer
      process itself): at the menu bar's level and above (the menu bar, open

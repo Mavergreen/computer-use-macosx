@@ -46,6 +46,7 @@ bool core_env_read(core_env *env, cu_error *err)
 {
     const char *idle = getenv("CU_MAVERICKS_UNHIDE_IDLE");
     const char *timeout = getenv("CU_MAVERICKS_APPROVAL_TIMEOUT");
+    const char *buttons = getenv("CU_MAVERICKS_BUTTONS");
     const char *approvals = getenv("CU_MAVERICKS_APPROVALS");
     if (!idle) idle = "30";
     if (!text_to_number(idle, strlen(idle), &env->idle_unhide)) {
@@ -63,6 +64,7 @@ bool core_env_read(core_env *env, cu_error *err)
         cu_error_set(err, "CU_MAVERICKS_APPROVALS must be \"off\" or unset, not \"%s\"", approvals);
         return false;
     }
+    env->buttons = buttons && strcmp(buttons, "on") == 0;
     env->approvals_off = approvals && strcmp(approvals, "off") == 0;
     env->apps = env_copy("CU_MAVERICKS_APPS");
     env->deny = env_copy("CU_MAVERICKS_DENY");
@@ -78,6 +80,7 @@ void core_init(const core_env *env)
     g_shutting_down = false;
     free(g_session.client_name);
     memset(&g_session, 0, sizeof g_session);
+    g_session.buttons = env->buttons;
     g_session.idle_unhide = env->idle_unhide;
     g_session.last_activity = sys_now();
     g_session.client_name = copy_of("unknown client", strlen("unknown client"));

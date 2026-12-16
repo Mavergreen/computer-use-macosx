@@ -52,6 +52,7 @@ static void check(const char *what, bool ok)
 
 static void unset_all(void)
 {
+    unsetenv("CU_MAVERICKS_BUTTONS");
     unsetenv("CU_MAVERICKS_APPS");
     unsetenv("CU_MAVERICKS_DENY");
     unsetenv("CU_MAVERICKS_GRANTS");
@@ -211,6 +212,10 @@ static void check_env(void)
     unset_all();
     check("defaults read", core_env_read(&env, &err));
     check("the approval timeout defaults to 55 s", env.approval_timeout == 55);
+    check("button hints default to off", !env.buttons);
+    setenv("CU_MAVERICKS_BUTTONS", "on", 1);
+    check("button hints require opt-in", core_env_read(&env, &err) && env.buttons);
+    unsetenv("CU_MAVERICKS_BUTTONS");
     check("approvals default to on", !env.approvals_off);
     check("the lists default to unset", !env.apps && !env.deny && !env.grants);
     setenv("CU_MAVERICKS_APPROVALS", "off", 1);

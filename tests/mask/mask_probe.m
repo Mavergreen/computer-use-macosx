@@ -56,7 +56,7 @@ static bool colour_at(const cu_shot *s, CGPoint p, int rgb[3])
 int main(int argc, char **argv)
 {
     @autoreleasepool {
-        cu_mask none = { NULL, 0 };
+        cu_mask none = { NULL, 0, false };
         cu_shot shot;
         cu_error err;
         CGPoint centre;

@@ -366,9 +366,27 @@ CONV_LIST(conv_windows, cu_window, conv_window, window_free)
 static bool conv_shot(yyjson_val *v, cu_shot *s, cu_error *err)
 {
     static const char *const keys[] = { "base64", "width", "height", "displayId", "originX",
-                                        "originY", "displayWidth", "displayHeight", "masked", NULL };
+                                        "originY", "displayWidth", "displayHeight", "masked", "buttons", NULL };
     const char *w = "the result";
     int64_t masked = 0;
+    yyjson_val *buttons = yyjson_obj_get(v, "buttons");
+    size_t i;
+    s->nbuttons = yyjson_arr_size(buttons);
+    if ((buttons && !yyjson_is_arr(buttons)) || s->nbuttons > CU_BUTTON_LIMIT) {
+        cu_error_set(err, "invalid screenshot buttons");
+        return false;
+    }
+    for (i = 0; i < s->nbuttons; i++) {
+        yyjson_val *button = yyjson_arr_get(buttons, i), *title = yyjson_obj_get(button, "title");
+        cu_shot_button *b = &s->buttons[i];
+        if (!yyjson_is_str(title) || yyjson_get_len(title) >= sizeof b->title) {
+            cu_error_set(err, "invalid button title");
+            return false;
+        }
+        if (!get_int(button, "x", &b->x, "button", err) || !get_int(button, "y", &b->y, "button", err))
+            return false;
+        memcpy(b->title, yyjson_get_str(title), yyjson_get_len(title) + 1);
+    }
     s->base64 = NULL;
     /* "masked", the engine's alone, is optional: Python's recordings lack it */
     if (yyjson_obj_get(v, "masked") && (!get_int(v, "masked", &masked, w, err) || masked < 0)) {

@@ -29,6 +29,7 @@ typedef struct {
 typedef struct {
     double idle_unhide;         /* seconds without a request before the host reappears */
     double last_activity;       /* sys_now() at the last tools/call */
+    bool buttons;               /* request button labels with masked captures */
     bool we_hid;                /* the core hid apps and has not unhidden them */
     bool idle_pending;          /* a tools/call came, and the idle check has not run since */
     bool mouse_held;            /* left_mouse_down left the button down */

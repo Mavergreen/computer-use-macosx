@@ -885,6 +885,23 @@ static void check_repeat(yyjson_val *cases)
     }
 }
 
+static void check_button_centers(void)
+{
+    cu_shot shot = { .width = 800, .height = 400, .display_width = 1600, .display_height = 800,
+                     .origin_x = -1600, .origin_y = 100 };
+    cu_shot_button button;
+    cu_point hit;
+    checks++;
+    if (!keys_button_center(&shot, (keys_rect){ -900, 470, 200, 60 }, &button, &hit) ||
+        button.x != 400 || button.y != 200 || hit.x != -800 || hit.y != 500 ||
+        keys_button_center(&shot, (keys_rect){ -1, 100, 2, 30 }, &button, &hit) ||
+        keys_button_center(&shot, (keys_rect){ -1599, 100, 1, 30 }, &button, &hit) ||
+        keys_button_center(&shot, (keys_rect){ -500, 200, 0, 30 }, &button, &hit)) {
+        fprintf(stderr, "backend-logic: button center failed to round-trip\n");
+        failures++;
+    }
+}
+
 int main(int argc, char **argv)
 {
     yyjson_read_err rerr;
@@ -931,6 +948,7 @@ int main(int argc, char **argv)
     check_owner_rule();
     check_hideable_rule();
     check_masked_rule();
+    check_button_centers();
     yyjson_doc_free(doc);
     if (failures) {
         fprintf(stderr, "backend-logic: %d of %d checks failed\n", failures, checks);

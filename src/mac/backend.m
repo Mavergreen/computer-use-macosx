@@ -619,6 +619,15 @@ OUT_OF_LINE static id redrawn(id rep, NSSize size, NSRect dst, NSRect src)
 
 static CGImageRef display_image(CGDirectDisplayID did, const cu_mask *mask, size_t *masked);
 
+static void screenshot_buttons(const cu_mask *mask, CGRect bounds, cu_shot *shot);
+
+OUT_OF_LINE static bool bitmap_matches(id rep, const cu_shot *shot)
+{
+    if (![rep isKindOfClass:CLASS(NSBitmapImageRep)]) return false;
+    return [(NSBitmapImageRep *)rep pixelsWide] == shot->width &&
+           [(NSBitmapImageRep *)rep pixelsHigh] == shot->height;
+}
+
 bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim, const cu_mask *mask,
                    cu_shot *out, cu_error *err)
 {
@@ -660,6 +669,9 @@ bool cu_screenshot(const uint32_t *display_id, double jpeg_quality, int max_dim,
         out->display_width = w;
         out->display_height = h;
         out->masked = masked;
+        out->nbuttons = 0;
+        if (mask && mask->buttons && mask->nkeep && !masked && bitmap_matches(rep, out))
+            screenshot_buttons(mask, bounds, out);
         return true;
     }
 }
@@ -2075,6 +2087,122 @@ static bool screen_locked(void)
     bool locked = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)v);
     if (session) CFRelease(session);
     return locked;
+}
+
+/* Optional screenshot context. Only examine the focused window's direct
+   children, never field values or the rest of the accessibility tree. */
+static CFTypeRef ax_attribute(AXUIElementRef element, CFStringRef key, CFTypeID type)
+{
+    CFTypeRef value = NULL;
+    if (AXUIElementCopyAttributeValue(element, key, &value) != kAXErrorSuccess || !value) return NULL;
+    if (CFGetTypeID(value) == type) return value;
+    CFRelease(value);
+    return NULL;
+}
+
+static bool ax_geometry(AXUIElementRef element, CFStringRef key, AXValueType type, void *out)
+{
+    AXValueRef value = ax_attribute(element, key, AXValueGetTypeID());
+    if (!value) return false;
+    bool ok = AXValueGetValue(value, type, out);
+    CFRelease(value);
+    return ok;
+}
+
+static bool ax_owned(CFTypeRef element, pid_t pid)
+{
+    pid_t owner;
+    return element && CFGetTypeID(element) == AXUIElementGetTypeID() &&
+           AXUIElementGetPid(element, &owner) == kAXErrorSuccess && owner == pid;
+}
+
+/* Check the actual point that to_screen would reconstruct from the
+   rounded JPEG coordinates. A small button can fall between pixels. */
+bool keys_button_center(const cu_shot *shot, keys_rect frame, cu_shot_button *b, cu_point *hit)
+{
+    double x = frame.x - shot->origin_x, y = frame.y - shot->origin_y;
+    if (!(shot->width > 0 && shot->height > 0 && frame.width > 0 && frame.height > 0 &&
+          x >= 0 && y >= 0 && x + frame.width <= shot->display_width &&
+          y + frame.height <= shot->display_height)) return false;
+    b->x = (int64_t)round((x + frame.width / 2) * shot->width / shot->display_width);
+    b->y = (int64_t)round((y + frame.height / 2) * shot->height / shot->display_height);
+    if (b->x >= shot->width || b->y >= shot->height) return false;
+    hit->x = shot->origin_x + round((double)b->x * shot->display_width / shot->width);
+    hit->y = shot->origin_y + round((double)b->y * shot->display_height / shot->height);
+    return hit->x >= frame.x && hit->x < frame.x + frame.width &&
+           hit->y >= frame.y && hit->y < frame.y + frame.height;
+}
+
+static void ax_button(AXUIElementRef system, AXUIElementRef child, cu_shot *shot)
+{
+    CFStringRef role = ax_attribute(child, kAXRoleAttribute, CFStringGetTypeID()), title;
+    AXUIElementRef hit = NULL;
+    CGRect frame;
+    cu_point point;
+    cu_shot_button *b = &shot->buttons[shot->nbuttons];
+    if (!role) return;
+    bool button = CFEqual(role, kAXButtonRole);
+    CFRelease(role);
+    if (!button || !ax_geometry(child, kAXPositionAttribute, kAXValueCGPointType, &frame.origin) ||
+        !ax_geometry(child, kAXSizeAttribute, kAXValueCGSizeType, &frame.size)) return;
+    keys_rect rect = { frame.origin.x, frame.origin.y, frame.size.width, frame.size.height };
+    if (!keys_button_center(shot, rect, b, &point) ||
+        AXUIElementCopyElementAtPosition(system, point.x, point.y, &hit) != kAXErrorSuccess || !hit) return;
+    bool visible = CFEqual(child, hit);
+    CFRelease(hit);
+    if (!visible) return;
+    title = ax_attribute(child, kAXTitleAttribute, CFStringGetTypeID());
+    if (!title) return;
+    CFIndex n = CFStringGetLength(title), used = 0;
+    if (n > 0 && n < (CFIndex)sizeof b->title &&
+        CFStringGetBytes(title, CFRangeMake(0, n), kCFStringEncodingUTF8, 0, false,
+                         (UInt8 *)b->title, sizeof b->title - 1, &used) == n &&
+        used > 0 && !memchr(b->title, 0, (size_t)used)) {
+        b->title[used] = 0;
+        shot->nbuttons++;
+    }
+    CFRelease(title);
+}
+
+static void screenshot_buttons(const cu_mask *mask, CGRect bounds, cu_shot *shot)
+{
+    /* Only describe frames that agree with to_screen's mapping. */
+    if (CGRectIsEmpty(bounds) || bounds.size.width != shot->display_width ||
+        bounds.size.height != shot->display_height || bounds.origin.x != shot->origin_x ||
+        bounds.origin.y != shot->origin_y || screen_locked() || !AXIsProcessTrusted()) return;
+    NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    if (![front isKindOfClass:CLASS(NSRunningApplication)]) return;
+    pid_t pid = [front processIdentifier];
+    char *bundle = app_bundle(front);
+    size_t i;
+    for (i = 0; i < mask->nkeep && strcmp(mask->keep[i], bundle); i++)
+        ;
+    free(bundle);
+    if (i == mask->nkeep || pid <= 0 || pid == getpid()) return;
+
+    AXUIElementRef system = AXUIElementCreateSystemWide();
+    if (!system) return;
+    if (AXUIElementSetMessagingTimeout(system, 0.03f) == kAXErrorSuccess) {
+        double deadline = sys_now() + 0.1;
+        AXUIElementRef app = AXUIElementCreateApplication(pid);
+        AXUIElementRef window = app ? ax_attribute(app, kAXFocusedWindowAttribute, AXUIElementGetTypeID()) : NULL;
+        CFArrayRef children = NULL;
+        if (ax_owned(window, pid) &&
+            AXUIElementCopyAttributeValues(window, kAXChildrenAttribute, 0, 24, &children) == kAXErrorSuccess &&
+            children) {
+            CFIndex count = CFArrayGetCount(children);
+            for (CFIndex j = 0; j < count && shot->nbuttons < CU_BUTTON_LIMIT; j++) {
+                if (sys_stopping() || sys_now() >= deadline) break;
+                AXUIElementRef child = CFArrayGetValueAtIndex(children, j);
+                if (ax_owned(child, pid)) ax_button(system, child, shot);
+            }
+            CFRelease(children);
+        }
+        if (window) CFRelease(window);
+        if (app) CFRelease(app);
+        AXUIElementSetMessagingTimeout(system, 0);
+    }
+    CFRelease(system);
 }
 
 /* The display, as CGDisplayCreateImage captures it, except that with a

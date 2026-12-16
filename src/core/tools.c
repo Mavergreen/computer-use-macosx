@@ -456,6 +456,7 @@ bool apps_mask(cu_mask *mask)
     size_t n, i;
     mask->keep = NULL;
     mask->nkeep = 0;
+    mask->buttons = g_session.buttons;
     if (grants_off()) return false;
     n = grants_list(&granted, &tiers);
     keep = malloc((n + 1) * sizeof *keep);
